@@ -102,3 +102,32 @@ export async function updateAccountName(firstName: string, lastName: string): Pr
     return { form: SERVER_ERROR };
   }
 }
+
+
+export type AuthenticationSettings = {
+  trust_level: "Lenient" | "Moderate" | "Strict";
+  enabled_factors: Array<"email" | "authenticator" | "passkeys">;
+  required_factors: number;
+};
+
+export async function getAuthenticationSettings(
+  token: string
+): Promise<AuthenticationSettings> {
+  const response = await fetch(
+    `${API_URL}/api/accounts/me/auth-settings/`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Unable to load authentication settings (${response.status})`
+    );
+  }
+
+  return response.json();
+}

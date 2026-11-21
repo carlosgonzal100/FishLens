@@ -2,4 +2,7 @@
 __pycache__/
 *.pyc
 .env
-!.env.example
+.env.example
+backend/.env.test
+backend/backups/
+backups/

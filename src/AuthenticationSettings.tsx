@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getAuthenticationSettings } from "./auth/accounts";
+import { getSessionToken } from "./auth/session";
 import "./authentication-settings.css";
 
 type Factor = "email" | "authenticator" | "passkeys";
@@ -9,8 +11,10 @@ const factors: Factor[] = ["email", "authenticator", "passkeys"];
 
 /** UI-only preview. Production verification must be implemented and enforced by a server. */
 export default function AuthenticationSettings({ onBack }: { onBack: () => void }) {
-  const [enabled, setEnabled] = useState<Factor[]>(["email"]);
+  const [enabled, setEnabled] = useState<Factor[]>([]);
   const [trust, setTrust] = useState<Trust>("Lenient");
+  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [passkeys, setPasskeys] = useState<string[]>([]);
   const [pending, setPending] = useState<(() => void) | null>(null);
   const [verified, setVerified] = useState<Factor[]>([]);
@@ -19,6 +23,44 @@ export default function AuthenticationSettings({ onBack }: { onBack: () => void 
   const [notice, setNotice] = useState("");
   const [setup, setSetup] = useState(false);
   const [setupKey, setSetupKey] = useState("");
+
+  useEffect(() => {
+  let cancelled = false;
+
+  async function loadSettings() {
+    try {
+      const token = getSessionToken();
+
+      if (!token) {
+        throw new Error("Please sign in to view authentication settings.");
+      }
+
+      const settings = await getAuthenticationSettings(token);
+
+      if (cancelled) return;
+
+      setTrust(settings.trust_level);
+      setEnabled(settings.enabled_factors);
+      setLoaded(true);
+      setError("");
+    } catch {
+      if (cancelled) return;
+
+      setLoaded(false);
+      setError("Unable to load authentication settings. Please try again.");
+    } finally {
+      if (!cancelled) {
+        setLoading(false);
+      }
+    }
+  }
+
+  void loadSettings();
+
+  return () => {
+    cancelled = true;
+  };
+}, []);    
 
   const requestChange = (action: () => void) => {
     setError(""); setNotice(""); setCode(""); setVerified([]);
@@ -71,15 +113,16 @@ export default function AuthenticationSettings({ onBack }: { onBack: () => void 
     <section className="auth-settings-card">
       <button className="auth-back" onClick={onBack} type="button">← Back to profile</button>
       <h1>Authentication settings</h1>
+      {loading && ( <p role="status">Loading authentication settings...</p>)}
       <p>Configure authentication methods and verification requirements for sensitive account actions.</p>
       <p className="auth-warning" role="status">Preview only: authentication verification and enrollment require a backend. This page does not grant or change real security credentials.</p>
       <h2>Authentication methods</h2>
       {factors.map(factor => <div className="auth-factor" key={factor}>
         <div><strong>{names[factor]}</strong><small>{factor === "passkeys" ? `${passkeys.length} registered · collectively one factor` : enabled.includes(factor) ? "Active" : "Not configured"}</small></div>
-        <button type="button" onClick={() => toggle(factor)}>{enabled.includes(factor) ? "Remove" : "Configure"}</button>
+       <button type="button" disabled={!loaded}  onClick={() => toggle(factor)} >{enabled.includes(factor) ? "Remove" : "Configure"}</button>
       </div>)}
       <h2>Trust level</h2>
-      <div className="auth-levels">{(["Lenient", "Moderate", "Strict"] as Trust[]).map(level => <button key={level} type="button" disabled={enabled.length < requirements[level]} aria-pressed={trust === level} onClick={() => changeTrust(level)}><strong>{level}</strong><small>{requirements[level]} {requirements[level] === 1 ? "factor" : "factors"} required</small></button>)}</div>
+      <div className="auth-levels">{(["Lenient", "Moderate", "Strict"] as Trust[]).map(level => <button key={level} type="button"disabled={!loaded || enabled.length < requirements[level]} aria-pressed={trust === level} onClick={() => changeTrust(level)}><strong>{level}</strong><small>{requirements[level]} {requirements[level] === 1 ? "factor" : "factors"} required</small></button>)}</div>
       <p>Current trust level: <strong>{trust}</strong>. Configured factors: {enabled.length} of 3.</p>
       {error && <p className="auth-error" role="alert">{error}</p>}
       {notice && <p className="auth-warning" role="status">{notice}</p>}

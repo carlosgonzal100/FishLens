@@ -45,9 +45,18 @@ DATABASES = {
         "ENGINE": "django_mongodb_backend",
         "HOST": required_setting("MONGODB_URI"),
         "NAME": "fishlens",
+        "TEST": {
+            "NAME": "fishlens_auth_test",
+        },
     },
 }
 
 DEFAULT_AUTO_FIELD = "django_mongodb_backend.fields.ObjectIdAutoField"
 
 USE_TZ = True
+
+# Local development email testing.
+# Emails appear in the Django terminal instead of being delivered.
+if DEBUG:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+    DEFAULT_FROM_EMAIL = "FishLens Development <no-reply@fishlens.example>"
