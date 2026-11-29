@@ -60,75 +60,18 @@ The server will replace the catch storage as later epics are built.
 
 ## UML Diagrams
 
-The diagrams below are written in [Mermaid](https://mermaid.js.org), so GitHub draws them
-directly on this page and they change with the code in pull requests. They show what is built
-now; the other epics in [spec.md](spec.md) are planned.
-
-### Use case diagram
-
-Who uses FishLens and what they can do. Outside services are on the right.
-
-```mermaid
-flowchart LR
-    visitor(["Visitor<br/>(signed out)"])
-    angler(["Angler<br/>(signed in)"])
-    fishial[["Fishial.ai<br/>(fish recognition)"]]
-    claude[["Claude API<br/>(Anthropic)"]]
-
-    subgraph out["FishLens: signed out"]
-        uc11(["Open the starter screen (1.1)"])
-        uc12(["Register an account (1.2)"])
-        uc13(["Sign in (1.3)"])
-    end
-
-    subgraph in["FishLens: signed in"]
-        uc14(["Sign out (1.4)"])
-        uc21(["View profile (2.1)"])
-        uc22(["Manage profile picture (2.2)"])
-        uc23(["Edit name (2.3)"])
-        uc51(["Browse the fish library (5.1)"])
-        uc52(["Search for a fish (5.2)"])
-        ucDetail(["View a fish's information (5.1)"])
-        uc61(["Identify a fish from a photo (6.1)"])
-        ucOffline(["Get an offline guess on the device (6.1)"])
-        uc62(["Ask the AI assistant (6.2)"])
-    end
-
-    visitor --- uc11
-    visitor --- uc12
-    visitor --- uc13
-    angler --- uc14
-    angler --- uc21
-    angler --- uc22
-    angler --- uc23
-    angler --- uc51
-    angler --- uc61
-    angler --- uc62
-
-    uc52 -. "«extend»" .-> uc51
-    uc51 -. "«include»" .-> ucDetail
-    uc61 -. "«extend» if the fish is in the library" .-> ucDetail
-    ucOffline -. "«extend» if Fishial can't be used" .-> uc61
-
-    uc61 --- fishial
-    uc62 --- claude
-```
-
-User Story 1.6 (manage sensitive account information) has screens, but they are a preview only:
-changing an email or password needs identity checks the backend doesn't do yet.
+The diagrams are written in [Mermaid](https://mermaid.js.org), so GitHub draws them on this page.
 
 ### Class diagram
 
-The backend's data models (saved in MongoDB) and the main backend and frontend modules that use
-them. `«module»` boxes are Python or TypeScript files with functions, not classes.
+The data FishLens saves (Django models in MongoDB, and catches in the browser) and the backend
+code that identifies fish.
 
 ```mermaid
 classDiagram
     direction LR
 
     class Account {
-        <<Django model: accounts>>
-        +ObjectId id
         +String first_name
         +String last_name
         +String email
@@ -138,8 +81,6 @@ classDiagram
     }
 
     class FishSpecies {
-        <<Django model: fish_species>>
-        +ObjectId id
         +String slug
         +String common_name
         +String scientific_name
@@ -147,8 +88,6 @@ classDiagram
         +String features
         +String habitat
         +String best_bait
-        +String picture
-        +List~String~ more_pictures
     }
 
     class Water {
@@ -158,69 +97,29 @@ classDiagram
     }
 
     class Catch {
-        <<browser localStorage>>
-        +String id
+        <<saved in the browser>>
         +String species
         +Number weightLb
         +String location
         +String caughtAt
     }
 
-    class AccountsAPI {
-        <<module: accounts/views.py>>
-        +register()
-        +sign_in() token
-        +me()
-        +update_name()
-        +update_picture()
-        +signed_in_account(request) Account
-    }
-
     class FishAPI {
-        <<module: fish/views.py>>
+        <<fish/views.py>>
         +species_list()
         +species_detail(slug)
         +identify()
-        -species_in_database(scientific_name)
     }
 
     class IdentifyService {
-        <<module: fish/identify_service.py>>
-        +identify_photo(photo) result
-        -get_token()
-        -upload_photo()
-        -recognize()
-        -best_match(recognition)
+        <<fish/identify_service.py>>
+        +identify_photo(photo)
     }
 
-    class ChatAPI {
-        <<module: chat/views.py>>
-        +ask()
-    }
-
-    class FishChatService {
-        <<module: chat/fish_chat_service.py>>
-        +answer_question(question) answer
-        -load_prompt(version)
-        -call_llm()
-    }
-
-    class OfflineModel {
-        <<module: src/fish/offlineModel.ts>>
-        +preloadOfflineModel()
-        +identifyOffline(photo) guess
-        +nameFromSlug(slug) String
-    }
-
-    FishSpecies --> Water
     Account "1" --> "0..*" Catch : records
-    AccountsAPI ..> Account : reads and saves
+    FishSpecies --> Water
     FishAPI ..> FishSpecies : reads
-    FishAPI ..> AccountsAPI : checks the sign-in token
     FishAPI ..> IdentifyService : sends photos to
-    ChatAPI ..> AccountsAPI : checks the sign-in token
-    ChatAPI ..> FishChatService : sends questions to
-    OfflineModel ..> FishSpecies : labels are slugs
 ```
 
 ### Sequence diagram: sign in (User Story 1.3)
@@ -230,183 +129,87 @@ sequenceDiagram
     actor U as Angler
     participant A as React app
     participant B as Django API
-    participant DB as MongoDB Atlas
+    participant DB as MongoDB
 
-    U->>A: Types username and password, taps Sign In
+    U->>A: Enters username and password
     A->>B: POST /api/accounts/sign-in/
-    B->>DB: Find the account by username (lowercase)
-    DB-->>B: Account, or nothing
-    B->>B: Check the password against the saved salted hash
-    alt Username and password match
-        B->>B: Sign a token with DJANGO_SECRET_KEY
-        B-->>A: 200 account + token
-        A->>A: Save the token in localStorage
+    B->>DB: Find the account
+    B->>B: Check the password hash
+    alt Correct
+        B-->>A: Sign-in token
         A-->>U: Dashboard
-    else No match (same message either way)
-        B-->>A: 401 "Incorrect username or password"
-        A-->>U: Shows the message, stays on Sign In
+    else Wrong
+        B-->>A: "Incorrect username or password"
+        A-->>U: Shows the message
     end
-    Note over A,B: Later requests send the token as "Authorization: Bearer ...".<br/>The backend refuses changed or faked tokens with 401.
 ```
 
-### Sequence diagram: identify a fish from a photo (User Story 6.1)
+### Sequence diagram: identify a fish (User Story 6.1)
 
 ```mermaid
 sequenceDiagram
     actor U as Angler
     participant A as React app
-    participant M as On-device model
     participant B as Django API
     participant F as Fishial.ai
-    participant DB as MongoDB Atlas
 
-    Note over A,M: When the app opens, it downloads the model in the background.
-    U->>A: Takes or chooses one photo
-    A->>A: Shrinks it to at most 1024 px (JPEG)
-    U->>A: Taps Identify fish
-    A->>B: POST /api/fish/identify/ with the photo and token
-    alt No internet
-        A->>M: Identify the photo on the device
-    else Server reached
-        B->>B: Check the token, and that it is a JPEG under 1.5 MB
-        B->>F: Get a token, upload the photo, recognize it
-        alt Fishial is at least 60% sure
-            F-->>B: Scientific name + accuracy
-            B->>DB: Find the species by scientific name
-            B-->>A: Species, linked to its library page if found
-            A-->>U: "This looks like Striped Bass" + See in the Fish Library
-        else Not sure, or no fish found
-            B-->>A: Not identified
-            A-->>U: "We couldn't identify this fish"
-        else Fishial down, slow, or out of credits
-            B-->>A: Unavailable
-            A->>M: Identify the photo on the device
-        end
+    U->>A: Takes or chooses a photo, taps Identify fish
+    A->>B: POST /api/fish/identify/
+    B->>F: Send the photo
+    alt Fishial identifies it
+        F-->>B: Species
+        B-->>A: Species and its Fish Library page
+        A-->>U: Shows the species
+    else Fishial isn't sure
+        B-->>A: Not identified
+        A-->>U: "We couldn't identify this fish"
+    else Fishial or the internet is unavailable
+        A->>A: The on-device model guesses
+        A-->>U: Shows an "offline guess" that can be wrong
     end
-    opt The device's model was used
-        alt The model is at least 90% sure
-            M-->>A: Species slug
-            A-->>U: "Offline guess" + name + "can be wrong"
-        else Less sure
-            A-->>U: "We couldn't identify this fish"
-        end
-    end
-```
-
-### Sequence diagram: ask the AI assistant (User Story 6.2)
-
-```mermaid
-sequenceDiagram
-    actor U as Angler
-    participant A as React app
-    participant B as Django API
-    participant C as Claude API
-
-    U->>A: Types a question, taps Send
-    A->>B: POST /api/chat/ask/ with the question and token
-    B->>B: Check the token and the 500-character limit
-    B->>C: Versioned prompt + question (10 s timeout, 2 retries)
-    alt Claude answers
-        C-->>B: Answer
-        B-->>A: answer, source "llm:v2"
-    else Error, timeout, cut-off, or empty answer
-        B-->>A: Fallback message, source "fallback"
-    end
-    A-->>U: Shows the reply in the chat
 ```
 
 ## Database Design
 
-FishLens stores its shared data in **MongoDB Atlas**. The Django backend reads and writes it
-through **django-mongodb-backend**, so the collections are defined as Django models and created
-by Django migrations like a normal Django database. Each collection is one model.
+FishLens stores its data in **MongoDB Atlas**, through Django models (django-mongodb-backend).
 
 ```mermaid
 erDiagram
     ACCOUNTS {
         ObjectId _id PK
-        string first_name "3-20 letters"
-        string last_name "3-20 letters"
-        string email UK "lowercase"
-        string username UK "8-16 characters, lowercase"
-        string password "salted hash, never the real password"
-        string profile_picture "JPEG data URL, or empty"
+        string first_name
+        string last_name
+        string email UK
+        string username UK
+        string password "salted hash"
+        string profile_picture
     }
     FISH_SPECIES {
         ObjectId _id PK
-        string slug UK "e.g. striped-bass"
-        string common_name UK "e.g. Striped Bass"
-        string scientific_name "e.g. Morone saxatilis"
+        string slug UK
+        string common_name UK
+        string scientific_name
         string water "saltwater or freshwater"
         string features
         string habitat
         string best_bait
-        string picture
-        array more_pictures
     }
     CATCHES_IN_BROWSER {
-        string id
         string species
         number weightLb
         string location
-        string caughtAt "date, e.g. 2026-08-17"
+        string caughtAt
     }
-    ACCOUNTS ||--o{ CATCHES_IN_BROWSER : "records (saved in the browser, by username)"
+    ACCOUNTS ||--o{ CATCHES_IN_BROWSER : records
 ```
 
-### `accounts` collection (model `accounts.models.Account`)
-
-One document per registered user (User Stories 1.2, 1.3, 2.1–2.3).
-
-| Field | Type | Rules |
+| Collection | What it holds | Key rules |
 |---|---|---|
-| `_id` | ObjectId | Primary key, created by MongoDB |
-| `first_name`, `last_name` | String, up to 20 | 3–20 letters (accented letters allowed), checked by the backend |
-| `email` | String | Unique, saved in lowercase, must be a valid format |
-| `username` | String, up to 16 | Unique, saved in lowercase, 8–16 characters |
-| `password` | String, up to 128 | A salted hash made by Django (`make_password`). The real password is never saved |
-| `profile_picture` | Text | A JPEG shrunk to 256×256 by the app and saved as a data URL. The backend checks it really is a JPEG and at most 200 KB. Empty when not set |
+| `accounts` | One registered user | Email and username are unique; the password is saved as a salted hash, never as text |
+| `fish_species` | One Long Island species (20 so far) | `slug` (e.g. `striped-bass`) and `common_name` are unique; `scientific_name` links a Fishial result to its page |
 
-### `fish_species` collection (model `fish.models.FishSpecies`)
-
-One document per species in the Fish Library (User Stories 5.1, 5.2, 6.1). Ordered by
-`common_name`, so the library is alphabetical.
-
-| Field | Type | Rules |
-|---|---|---|
-| `_id` | ObjectId | Primary key, created by MongoDB |
-| `slug` | String, up to 60 | Unique. Used in URLs (`/api/fish/striped-bass/`) and as the offline model's class names |
-| `common_name` | String, up to 60 | Unique, the name shown to users |
-| `scientific_name` | String, up to 80 | Matches Fishial.ai's answer to the library page (6.1) |
-| `water` | String | `saltwater` or `freshwater` (`Water` choices) |
-| `features`, `habitat`, `best_bait` | Text | Optional. Empty sections are hidden in the app |
-| `picture` | String, up to 200 | Optional picture path |
-| `more_pictures` | Array of strings | Optional extra picture paths |
-
-The data comes from `backend/fish/data/fish_species.json` (20 Long Island species, 12 saltwater
-and 8 freshwater) and is loaded with `python manage.py load_fish`. Loading matches by `slug`,
-adds new species and updates changed ones, and never deletes, so it is safe to run again.
-
-### Data kept on the device
-
-| What | Where | Why |
-|---|---|---|
-| Sign-in token, username, signed-in flag | Browser `localStorage` | Keeps the user signed in (1.1). The token is signed by the backend, so changing it signs the user out |
-| Catches | Browser `localStorage`, one list per username | There is no catch collection on the server yet (Epic 2); catches only exist on one device |
-| Offline fish model | `public/model/` (about 2 MB), cached by the browser | Identifies 12 species on the device when Fishial can't be used (6.1) |
-
-### Design decisions
-
-- **Accounts and fish species aren't linked.** Species are shared reference data that every user
-  reads, so they don't belong to an account. The planned catch collection is what will connect
-  them: a catch will point to an account and to a species.
-- **Fish are found by `slug` and by `scientific_name`.** The slug is stable and safe in URLs; the
-  scientific name is how Fishial.ai answers, so it links an identification to its library page.
-- **Not stored, on purpose:** photos sent for identification and questions sent to the AI
-  assistant. They are only passed through to Fishial or Claude, so no private photos or messages
-  are kept.
-- **Planned collections** (later epics): catches, follows (Epic 3), groups and competitions
-  (Epic 4), and fishing regulations (Epic 5).
+Catches are still saved in the browser, not the database, until a catch collection is added.
+Photos sent for identification and questions sent to the AI assistant are not saved.
 
 ## Prototype Link
 
