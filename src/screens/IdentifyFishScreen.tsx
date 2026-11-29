@@ -155,6 +155,25 @@ function IdentificationResult({
     );
   }
 
+  // The device's model made a guess because Fishial couldn't be used.
+  if (result.kind === "offline-guess") {
+    return (
+      <div className="identify-result" role="status">
+        <p className="identify-label">Offline guess</p>
+        <h2>{result.name}</h2>
+        <p className="identify-note">
+          This guess was made on your device and can be wrong. Connect to the internet for a more accurate
+          identification.
+        </p>
+        {result.linked && (
+          <button className="identify-button" type="button" onClick={() => onOpenFish(result.slug)}>
+            See {result.name} in the Fish Library
+          </button>
+        )}
+      </div>
+    );
+  }
+
   // AC3: the species, linked to its page in the fish library when we have one.
   return (
     <div className="identify-result" role="status">

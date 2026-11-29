@@ -33,6 +33,18 @@ vi.mock("./fish/identifyFish", async (importOriginal) => ({
 }));
 const SHRUNK_FISH_PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRgAB";
 
+// jsdom can't run the on-device model either, so its answer is faked. Each test
+// sets what the model "sees" in offlineGuess.
+let offlineGuess: () => Promise<{ slug: string; confidence: number } | null>;
+let modelPreloads = 0; // how many times the app started downloading the model
+vi.mock("./fish/offlineModel", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./fish/offlineModel")>()),
+  identifyOffline: async () => offlineGuess(),
+  preloadOfflineModel: () => {
+    modelPreloads += 1;
+  },
+}));
+
 // Typing into many fields takes longer than the default 5 second limit.
 vi.setConfig({ testTimeout: 30000 });
 
@@ -94,6 +106,8 @@ const UI = {
   notInLibrary: /isn't in the fish library/i,
   couldNotIdentify: /couldn't identify/i,
   identifyUnavailable: /isn't available/i,
+  offlineGuess: /offline guess/i,
+  canBeWrong: /can be wrong/i,
 };
 
 // Requirement messages are paragraphs. Looking only at paragraphs stops a test from
@@ -240,6 +254,8 @@ beforeEach(() => {
   chatQuestions = [];
   chatAnswer = (question) => `Fake answer to: ${question}`;
   identifyPhotos = [];
+  offlineGuess = async () => ({ slug: "striped-bass", confidence: 0.95 });
+  modelPreloads = 0;
   identifyReply = {
     identified: true,
     scientificName: "Morone saxatilis",
@@ -1106,10 +1122,70 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     expect(await screen.findByRole("status")).toHaveTextContent(UI.couldNotIdentify);
   });
 
-  //Fishial is down or out of credits. Expects a message instead of a wrong answer.
-  it("says so when identification isn't available", async () => {
+  //Fishial is down or out of credits, but the server can be reached. Expects the device's
+  //model to make a guess, labeled as one that can be wrong, linked to the fish library.
+  it("offline: when Fishial is unavailable, the device's model makes a guess", async () => {
     await signInThroughApp();
     identifyReply = { identified: false, unavailable: true, source: "fallback" };
+
+    await identifyPhoto();
+
+    const result = await screen.findByRole("status");
+    expect(result).toHaveTextContent(UI.offlineGuess);
+    expect(result).toHaveTextContent(UI.canBeWrong);
+    expect(within(result).getByRole("heading", { name: "Striped Bass" })).toBeInTheDocument();
+
+    await user.click(within(result).getByRole("button", { name: UI.seeInLibrary }));
+    expect(await screen.findByText(STRIPED_BASS.features)).toBeInTheDocument();
+  });
+
+  //No internet at all. Expects the device's model to make a guess, with no link, since the
+  //fish library can't be reached.
+  it("offline: with no internet, the device's model makes a guess without a link", async () => {
+    await signInThroughApp();
+    offlineGuess = async () => ({ slug: "black-sea-bass", confidence: 0.93 });
+    await user.click(screen.getByRole("button", { name: UI.openIdentify }));
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("no internet");
+    });
+
+    pickFile(UI.takeFishPhoto, PHOTO);
+    await user.click(await screen.findByRole("button", { name: UI.identify }));
+
+    const result = await screen.findByRole("status");
+    expect(result).toHaveTextContent(UI.offlineGuess);
+    expect(within(result).getByRole("heading", { name: "Black Sea Bass" })).toBeInTheDocument();
+    expect(within(result).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  //Opens the app. Expects the device's model to start downloading right away, so it's
+  //ready if the internet drops later.
+  it("offline: the app downloads the device's model when it opens", () => {
+    openApp();
+
+    expect(modelPreloads).toBe(1);
+  });
+
+  //The device's model isn't sure enough. Expects "couldn't identify", like AC4 online.
+  //Supports User Story 6.1 AC4
+  it("offline: a guess the device's model isn't sure of is reported as not identified", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: false, unavailable: true, source: "fallback" };
+    offlineGuess = async () => null;
+
+    await identifyPhoto();
+
+    expect(await screen.findByRole("status")).toHaveTextContent(UI.couldNotIdentify);
+  });
+
+  //Fishial is unavailable and the device's model can't be loaded. Expects a message
+  //instead of a wrong answer.
+  it("says so when no identification is available", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: false, unavailable: true, source: "fallback" };
+    offlineGuess = async () => {
+      throw new Error("model not downloaded");
+    };
 
     await identifyPhoto();
 

@@ -1,10 +1,13 @@
 // User Story 6.1 - Identify a Fish Using a Photo.
 //
 // The app shrinks the photo, then sends it to the Django backend, which asks
-// Fishial.ai to identify it. The Fishial keys stay on the server.
+// Fishial.ai to identify it. The Fishial keys stay on the server. When that
+// isn't possible (no internet, or Fishial is down or out of credits), the
+// model on the device makes a guess instead (offlineModel.ts).
 
 import { API_URL } from "../auth/accounts";
 import { getSessionToken } from "../auth/session";
+import { identifyOffline, nameFromSlug } from "./offlineModel";
 
 const SERVER_ERROR = "We can't reach the server right now. Please try again.";
 
@@ -16,7 +19,10 @@ export type Identification =
   | { kind: "identified"; scientificName: string; fish: { slug: string; commonName: string } | null }
   // AC4: no fish found, or Fishial wasn't sure enough
   | { kind: "not-identified" }
-  // Fishial is down, slow, or out of credits
+  // The device's model made a guess, which can be wrong. It links to the fish
+  // page only when the server (and so the fish library) can be reached.
+  | { kind: "offline-guess"; slug: string; name: string; linked: boolean }
+  // Neither Fishial nor the device's model could be used
   | { kind: "unavailable" }
   | { kind: "error"; message: string };
 
@@ -50,8 +56,24 @@ export async function shrinkPhoto(file: File): Promise<string> {
 
 // AC2: sends one photo (a JPEG data URL) for identification.
 export async function identifyFish(photo: string): Promise<Identification> {
+  const online = await askFishial(photo);
+  if (online.kind !== "fallback") return online;
+
   try {
-    const response = await fetch(`${API_URL}/api/fish/identify/`, {
+    const guess = await identifyOffline(photo);
+    if (!guess) return { kind: "not-identified" }; // the model isn't sure enough
+    return { kind: "offline-guess", slug: guess.slug, name: nameFromSlug(guess.slug), linked: online.reachedServer };
+  } catch {
+    return { kind: "unavailable" }; // the model couldn't be loaded either
+  }
+}
+
+type FishialAnswer = Identification | { kind: "fallback"; reachedServer: boolean };
+
+async function askFishial(photo: string): Promise<FishialAnswer> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/api/fish/identify/`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -59,6 +81,11 @@ export async function identifyFish(photo: string): Promise<Identification> {
       },
       body: JSON.stringify({ photo }),
     });
+  } catch {
+    return { kind: "fallback", reachedServer: false }; // no internet, or the server is down
+  }
+
+  try {
     const body = await response.json();
     if (response.status !== 200) {
       // e.g. "Please sign in again." or "Please choose a JPEG photo under 1.5 MB."
@@ -67,7 +94,8 @@ export async function identifyFish(photo: string): Promise<Identification> {
     if (body.identified) {
       return { kind: "identified", scientificName: body.scientificName, fish: body.fish ?? null };
     }
-    return body.unavailable ? { kind: "unavailable" } : { kind: "not-identified" };
+    // Fishial is down, slow, or out of credits.
+    return body.unavailable ? { kind: "fallback", reachedServer: true } : { kind: "not-identified" };
   } catch {
     return { kind: "error", message: SERVER_ERROR };
   }
