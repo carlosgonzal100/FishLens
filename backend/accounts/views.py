@@ -238,6 +238,9 @@ def configured_authentication_factors(account, auth_settings):
     if (auth_settings.authenticator_verified and
             AuthenticatorEnrollment.objects.filter(account=account, verified=True).exists()):
         factors.append("authenticator")
+    from .passkey_models import PasskeyCredential
+    if PasskeyCredential.objects.filter(account=account).exists():
+        factors.append("passkey")
     return factors
 
 

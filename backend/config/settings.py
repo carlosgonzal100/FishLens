@@ -60,3 +60,7 @@ USE_TZ = True
 if DEBUG:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
     DEFAULT_FROM_EMAIL = "FishLens Development <no-reply@fishlens.example>"
+
+# Browser origin, NOT Django API origin. Override in deployment environment.
+WEBAUTHN_RP_ID = os.environ.get("WEBAUTHN_RP_ID", "localhost")
+WEBAUTHN_ORIGIN = os.environ.get("WEBAUTHN_ORIGIN", "http://localhost:8443")

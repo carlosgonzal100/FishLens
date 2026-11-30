@@ -1,7 +1,12 @@
 from django.urls import path
-from . import views
+from . import views, passkey_views
 
 urlpatterns = [
+    path("me/auth-settings/passkeys/register/options/", passkey_views.passkey_register_options),
+    path("me/auth-settings/passkeys/register/verify/", passkey_views.passkey_register_verify),
+    path("me/auth-settings/passkeys/authenticate/options/", passkey_views.passkey_auth_options),
+    path("me/auth-settings/passkeys/authenticate/verify/", passkey_views.passkey_auth_verify),
+    path("me/auth-settings/passkeys/", passkey_views.passkey_list),
     path("register/", views.register),
     path("sign-in/", views.sign_in),
     path("me/", views.me),

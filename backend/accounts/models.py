@@ -110,3 +110,6 @@ class AuthenticatorEnrollment(models.Model):
 
     def __str__(self):
         return f"Authenticator enrollment for {self.account.username}"
+
+# Register WebAuthn models with Django's app registry.
+from .passkey_models import PasskeyCredential, PasskeyChallenge

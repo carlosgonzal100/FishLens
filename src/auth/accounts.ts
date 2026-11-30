@@ -1,3 +1,4 @@
+import { startRegistration, startAuthentication } from "@simplewebauthn/browser";
 // Registers accounts (User Story 1.2) and checks usernames and passwords at
 // sign-in (User Story 1.3) through the Django backend, which saves accounts in
 // MongoDB.
@@ -129,5 +130,48 @@ export async function getAuthenticationSettings(
     );
   }
 
-  return response.json();
+  const settings = await response.json() as Omit<AuthenticationSettings, "enabled_factors"> & { enabled_factors: Array<"email" | "authenticator" | "passkey" | "passkeys"> };
+  return { ...settings, enabled_factors: settings.enabled_factors.map(f => f === "passkey" ? "passkeys" : f) };
+}
+
+async function postAuthentication<T>(token: string, path: string, values: Record<string, unknown>): Promise<T> {
+  const { status, body } = await send(`me/auth-settings/${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  if (status < 200 || status >= 300) throw new Error(typeof body.error === "string" ? body.error : typeof body.errors?.form === "string" ? body.errors.form : `Request failed (${status})`);
+  return body as T;
+}
+export function requestEmailVerification(token: string) {
+  return postAuthentication<{ message: string; expires_in_seconds: number }>(token, "email/request/", {});
+}
+export function verifyEmailVerification(token: string, code: string) {
+  return postAuthentication<{ message: string; email_verified: boolean }>(token, "email/verify/", { code });
+}
+
+export function startAuthenticatorEnrollment(token: string) {
+  return postAuthentication<{ message: string; setup_uri: string; verified: boolean }>(token, "authenticator/start/", {});
+}
+export function verifyAuthenticatorEnrollment(token: string, code: string) {
+  return postAuthentication<{ message: string; authenticator_verified: boolean }>(token, "authenticator/verify/", { code });
+}
+
+export type PasskeySummary = { id: string; label: string; created_at: string };
+export async function listPasskeys(token: string): Promise<PasskeySummary[]> {
+  const { status, body } = await send("me/auth-settings/passkeys/", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (status !== 200) throw new Error(`Unable to load passkeys (${status})`);
+  return body.passkeys;
+}
+export async function registerPasskey(token: string, label: string) {
+  const optionsJSON = await postAuthentication<Parameters<typeof startRegistration>[0]["optionsJSON"]>(token, "passkeys/register/options/", {});
+  const credential = await startRegistration({ optionsJSON });
+  return postAuthentication<{ message: string; credential_id: string }>(token, "passkeys/register/verify/", { credential, label });
+}
+export async function testPasskey(token: string) {
+  const optionsJSON = await postAuthentication<Parameters<typeof startAuthentication>[0]["optionsJSON"]>(token, "passkeys/authenticate/options/", {});
+  const credential = await startAuthentication({ optionsJSON });
+  return postAuthentication<{ verified: boolean }>(token, "passkeys/authenticate/verify/", { credential });
 }
