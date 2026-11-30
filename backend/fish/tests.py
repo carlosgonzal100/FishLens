@@ -124,7 +124,12 @@ PHOTO = "data:image/jpeg;base64," + base64.b64encode(JPEG).decode()
 
 def fishial_recognition(*species):
     # The shape of Fishial's recognition reply: one fish with its possible species.
-    return {"results": [{"shape": [], "species": [{"name": name, "accuracy": accuracy} for name, accuracy in species]}]}
+    # Each species is (scientific name, accuracy) or (scientific name, accuracy,
+    # common name), the common name being in "fishangler-data" like Fishial sends.
+    return {"results": [{"shape": [], "species": [
+        {"name": s[0], "accuracy": s[1], **({"fishangler-data": {"title": s[2]}} if len(s) > 2 else {})}
+        for s in species
+    ]}]}
 
 
 class IdentifyFishTests(FishTestCase):
@@ -183,6 +188,7 @@ class IdentifyFishTests(FishTestCase):
         self.assertEqual(response.json(), {
             "identified": True,
             "scientificName": "Morone saxatilis",
+            "commonName": None,
             "accuracy": 0.94,
             "fish": {"slug": "striped-bass", "commonName": "Striped Bass"},
             "source": "fishial",
@@ -195,6 +201,16 @@ class IdentifyFishTests(FishTestCase):
         response = self.identify()
 
         self.assertEqual(response.json()["scientificName"], "Esox lucius")
+        self.assertIsNone(response.json()["fish"])
+
+    # A species not in the database still gets its common name, from Fishial.
+    def test_fishials_common_name_is_returned(self):
+        self.recognition = fishial_recognition(("Esox lucius", 0.97, "Northern pike"))
+
+        response = self.identify()
+
+        self.assertEqual(response.json()["scientificName"], "Esox lucius")
+        self.assertEqual(response.json()["commonName"], "Northern pike")
         self.assertIsNone(response.json()["fish"])
 
     # AC4: no fish found, or Fishial not sure enough, means "couldn't identify".

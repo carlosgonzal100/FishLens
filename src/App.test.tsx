@@ -1145,6 +1145,21 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     expect(within(result).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  //The (fake) AI identifies a species that isn't in the fish database, and sends its
+  //common name. Expects both the common and scientific names, with no link.
+  //Supports User Story 6.1 AC3
+  it("a species not in the fish library shows its common and scientific names", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: true, scientificName: "Esox lucius", commonName: "Northern pike", accuracy: 0.97, fish: null, source: "fishial" };
+
+    await identifyPhoto();
+
+    const result = await screen.findByRole("status");
+    expect(within(result).getByRole("heading", { name: "Northern pike" })).toBeInTheDocument();
+    expect(within(result).getByText("Esox lucius")).toBeInTheDocument();
+    expect(within(result).getByText(UI.notInLibrary)).toBeInTheDocument();
+  });
+
   //The (fake) AI can't identify the fish. Expects the user to be told so.
   //Supports User Story 6.1 AC4
   it("AC4: a fish that can't be identified is reported as not identified", async () => {
