@@ -162,7 +162,8 @@
 .library-fish img {
   width: 100%;
   aspect-ratio: 4 / 3;
-  object-fit: cover;
+  object-fit: contain; /* the whole photo shows, so the fish is never cut off */
+  background: #fff;
 }
 
 .library-fish span {
@@ -203,14 +204,25 @@
 .fish-pictures {
   margin-top: 24px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 12px;
+}
+
+.fish-photo-credit {
+  margin: 8px 0 0;
+  color: #55706b;
+  font-size: 12px;
+}
+
+.fish-photo-credit a {
+  color: inherit;
 }
 
 .fish-pictures img {
   width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
+  max-height: 520px;
+  object-fit: contain; /* the whole photo shows, so the fish is never cut off */
+  background: #fff;
   border: 1px solid rgb(25 62 59 / 22%);
 }
 
