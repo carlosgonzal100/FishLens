@@ -1,6 +1,7 @@
 """Run only against the isolated FishLensTest cluster."""
 import json
 from django.core import signing
+from .session_security import issue_session
 from django.test import TestCase
 from .models import Account, AuthenticationSettings, AuthenticatorEnrollment
 from .views import TOKEN_SALT
@@ -11,7 +12,7 @@ class TrustLevelTests(TestCase):
         self.account = Account.objects.create(first_name="Trust", last_name="Tester", email="trust@example.com", username="trusttest01", password="not-used")
         self.settings = AuthenticationSettings.objects.create(account=self.account)
         self.url = "/api/accounts/me/auth-settings/trust-level/"
-        self.headers = {"HTTP_AUTHORIZATION": "Bearer " + signing.dumps(self.account.username, salt=TOKEN_SALT)}
+        self.headers = {"HTTP_AUTHORIZATION": "Bearer " + issue_session(self.account)}
 
     def set_level(self, level, headers=None):
         return self.client.post(self.url, data=json.dumps({"trust_level": level}), content_type="application/json", **(self.headers if headers is None else headers))

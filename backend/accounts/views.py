@@ -9,7 +9,7 @@ from .totp_encryption import decrypt_totp_secret
 
 
 from django.contrib.auth.hashers import check_password, make_password
-from django.core import signing
+from .session_security import issue_session, active_session
 from django.db import IntegrityError
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
@@ -169,19 +169,24 @@ def sign_in(request):
 
     # The token proves who is signed in on later requests. It is signed with
     # DJANGO_SECRET_KEY, so it can't be faked or changed to another username.
-    token = signing.dumps(account.username, salt=TOKEN_SALT)
+    token = issue_session(account)
     return JsonResponse({"account": public_account(account), "token": token})
 
 
 def signed_in_account(request):
-    # Reads the token from the Authorization header. Returns the account it
-    # belongs to, or None if the token is missing, changed, or faked.
-    header = request.headers.get("Authorization", "")
-    try:
-        username = signing.loads(header.removeprefix("Bearer "), salt=TOKEN_SALT)
-    except signing.BadSignature:
+    session = active_session(request)
+    if session is None:
         return None
-    return Account.objects.filter(username=username).first()
+    return Account.objects.filter(pk=session.account_id).first()
+
+
+@require_POST
+def sign_out(request):
+    session = active_session(request)
+    if session is not None:
+        from .models import AccountSession
+        AccountSession.objects.filter(pk=session.pk, revoked_at__isnull=True).update(revoked_at=timezone.now())
+    return JsonResponse({"message": "Signed out."})
 
 
 SIGN_IN_AGAIN = {"errors": {"form": "Please sign in again."}}

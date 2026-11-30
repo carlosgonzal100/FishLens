@@ -3,6 +3,7 @@ import json
 from django.test import TestCase, override_settings
 from django.contrib.auth.hashers import make_password
 from django.core import signing
+from .session_security import issue_session
 from .models import Account, AuthenticationSettings
 from .passkey_models import PasskeyCredential, PasskeyChallenge
 from .views import TOKEN_SALT, configured_authentication_factors
@@ -12,7 +13,7 @@ class PasskeyBatchTests(TestCase):
     def setUp(self):
         self.account = Account.objects.create(first_name='Test', last_name='User', username='testpasskeyuser', email='passkey@example.test', password=make_password('Password123!'))
         self.settings_obj = AuthenticationSettings.objects.create(account=self.account)
-        token = signing.dumps(self.account.username, salt=TOKEN_SALT)
+        token = issue_session(self.account)
         self.headers={'HTTP_AUTHORIZATION':f'Bearer {token}'}
 
     def test_no_passkey_factor(self):

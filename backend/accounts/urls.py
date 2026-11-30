@@ -9,6 +9,7 @@ urlpatterns = [
     path("me/auth-settings/passkeys/", passkey_views.passkey_list),
     path("register/", views.register),
     path("sign-in/", views.sign_in),
+    path("sign-out/", views.sign_out),
     path("me/", views.me),
     path("me/name/", views.update_name),
 

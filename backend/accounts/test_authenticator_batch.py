@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pyotp
 from django.core import signing
+from .session_security import issue_session
 from django.test import TestCase
 from django.utils import timezone
 
@@ -23,7 +24,7 @@ class AuthenticatorEnrollmentTests(TestCase):
             password="not-used-in-this-test",
         )
         self.headers = {
-            "HTTP_AUTHORIZATION": "Bearer " + signing.dumps(self.account.username, salt=TOKEN_SALT)
+            "HTTP_AUTHORIZATION": "Bearer " + issue_session(self.account)
         }
         self.start_url = "/api/accounts/me/auth-settings/authenticator/start/"
         self.verify_url = "/api/accounts/me/auth-settings/authenticator/verify/"

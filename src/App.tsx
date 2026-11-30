@@ -1,7 +1,7 @@
 
-import { useEffect, useState } from "react";
-import { loadSignedInAccount } from "./auth/accounts";
-import { endSession, isSignedIn } from "./auth/session";
+import { useEffect, useRef, useState } from "react";
+import { clearLoadedAccount, loadSignedInAccount, revokeSession } from "./auth/accounts";
+import { endSession, getSessionToken, isSignedIn } from "./auth/session";
 import SplashScreen from "./screens/SplashScreen";
 import StarterScreen from "./screens/StarterScreen";
 import SignInScreen from "./screens/SignInScreen";
@@ -34,6 +34,24 @@ const PROTECTED_SCREENS: Screen[] = [
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("splash");
+
+  const signingOut = useRef(false);
+  const [signOutWarning, setSignOutWarning] = useState("");
+
+  async function handleSignOut() {
+    if (signingOut.current || !isSignedIn()) return;
+    signingOut.current = true;
+    const token = getSessionToken();
+    // Clear local access immediately, even if the server is unreachable.
+    endSession();
+    clearLoadedAccount();
+    setSignOutWarning("");
+    setScreen("sign-in");
+    signingOut.current = false;
+    if (token && !(await revokeSession(token)) && !isSignedIn()) {
+      setSignOutWarning("Signed out on this device, but server session revocation could not be confirmed. The old session may remain valid until it expires.");
+    }
+  }
 
   // When the app opens: show the splash, then go to the dashboard if already
   // signed in (US 1.1), otherwise to the starter screen. A saved token the
@@ -70,10 +88,13 @@ export default function App() {
 
     case "sign-in":
       return (
-        <SignInScreen
-          onBack={() => setScreen("starter")}
-          onSuccess={() => setScreen("dashboard")}
-        />
+        <>
+          {signOutWarning && <p role="alert">{signOutWarning}</p>}
+          <SignInScreen
+            onBack={() => { setSignOutWarning(""); setScreen("starter"); }}
+            onSuccess={() => { setSignOutWarning(""); setScreen("dashboard"); }}
+          />
+        </>
       );
 
     case "register":
@@ -83,14 +104,16 @@ export default function App() {
       return (
         <DashboardScreen
           onViewProfile={async () => {
-            await loadSignedInAccount();
+            const result = await loadSignedInAccount();
+            if (!isSignedIn()) { clearLoadedAccount(); return; }
+            if (result === "rejected") {
+              endSession();
+              setScreen("sign-in");
+              return;
+            }
             setScreen("profile");
           }}
-          onSignOut={() => {
-            // US 1.4: sign out and return to the sign-in screen
-            endSession();
-            setScreen("sign-in");
-          }}
+          onSignOut={handleSignOut}
         />
       );
 

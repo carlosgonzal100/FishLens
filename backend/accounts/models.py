@@ -113,3 +113,14 @@ class AuthenticatorEnrollment(models.Model):
 
 # Register WebAuthn models with Django's app registry.
 from .passkey_models import PasskeyCredential, PasskeyChallenge
+
+
+class AccountSession(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="sessions")
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "account_sessions"

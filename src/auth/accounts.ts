@@ -175,3 +175,25 @@ export async function testPasskey(token: string) {
   const credential = await startAuthentication({ optionsJSON });
   return postAuthentication<{ verified: boolean }>(token, "passkeys/authenticate/verify/", { credential });
 }
+
+// Revoke only the supplied session; never log or persist its token here.
+export async function revokeSession(token: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(`${API_URL}/api/accounts/sign-out/`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    });
+    return response.status === 200;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function clearLoadedAccount(): void {
+  accounts = [];
+}

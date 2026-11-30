@@ -14,7 +14,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { endSession, isSignedIn, saveSessionToken, startSession } from "./auth/session";
+import { endSession, getSessionToken, isSignedIn, saveSessionToken, startSession } from "./auth/session";
 import { validateName } from "./auth/validation";
 
 // Typing into many fields takes longer than the default 5 second limit.
@@ -67,21 +67,33 @@ let user: UserEvent;
 
 // The accounts the fake backend has saved, like the accounts collection in the database.
 let serverAccounts: RegistrationValues[] = [];
+let serverSessions = new Map<string, string>();
+let signOutRequests = 0;
+let signOutUnavailable = false;
+let sessionSequence = 0;
 
 // Stands in for the Django backend, so these tests run without a server or a database.
 async function fakeBackend(url: string, options: RequestInit) {
   const reply = (status: number, body: unknown) => ({ status, json: async () => body });
 
+  if (url.endsWith("/sign-out/")) {
+    signOutRequests++;
+    if (signOutUnavailable) throw new Error("offline");
+    const header = (options.headers as Record<string, string>).Authorization;
+    serverSessions.delete(header);
+    return reply(200, { message: "Signed out." });
+  }
+
   if (url.endsWith("/me/")) {
     const header = (options.headers as Record<string, string>).Authorization;
-    const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
     return account ? reply(200, { account }) : reply(401, { errors: { form: "Please sign in again." } });
   }
 
   // User Story 2.3: the token decides whose name changes.
   if (url.endsWith("/me/name/")) {
     const header = (options.headers as Record<string, string>).Authorization;
-    const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
     if (!account) return reply(401, { errors: { form: "Please sign in again." } });
     const { firstName, lastName } = JSON.parse(String(options.body));
     account.firstName = firstName;
@@ -110,14 +122,19 @@ async function fakeBackend(url: string, options: RequestInit) {
   const matches = serverAccounts.some(
     (saved) => saved.username === values.username && saved.password === values.password,
   );
-  return matches
-    ? reply(200, { token: `fake-token-${values.username}` })
-    : reply(401, { errors: { form: "Incorrect username or password" } });
+  if (!matches) return reply(401, { errors: { form: "Incorrect username or password" } });
+  const token = `fake-token-${++sessionSequence}`;
+  serverSessions.set(`Bearer ${token}`, values.username);
+  return reply(200, { token });
 }
 
 beforeEach(() => {
   localStorage.clear(); // each test starts with no one signed in
   serverAccounts = []; // and no accounts
+  serverSessions.clear();
+  signOutRequests = 0;
+  signOutUnavailable = false;
+  sessionSequence = 0;
   vi.stubGlobal("fetch", fakeBackend);
   user = userEvent.setup();
 });
@@ -589,3 +606,29 @@ describe("INTEGRATION TESTS: User Story 2.3 - Edit Profile Information", () => {
   });
 });
 
+
+
+describe("INTEGRATION TESTS: server session revocation", () => {
+  it("revokes only the current session and rejects reuse", async () => {
+    await signInThroughApp();
+    const token = getSessionToken();
+    expect(token).toBeTruthy();
+    serverSessions.set("Bearer independent-session", VALID_ACCOUNT.username);
+    await signOut();
+    await waitFor(() => expect(signOutRequests).toBe(1));
+    expect(serverSessions.has(`Bearer ${token}`)).toBe(false);
+    expect(serverSessions.has("Bearer independent-session")).toBe(true);
+    expect(getSessionToken()).toBeNull();
+    const response = await fakeBackend("/me/", { headers: { Authorization: `Bearer ${token}` } });
+    expect(response.status).toBe(401);
+  });
+
+  it("clears local access and warns when revocation cannot be confirmed", async () => {
+    await signInThroughApp();
+    signOutUnavailable = true;
+    await signOut();
+    expect(await screen.findByText(/server session revocation could not be confirmed/i)).toBeInTheDocument();
+    expect(getSessionToken()).toBeNull();
+    expect(isSignedIn()).toBe(false);
+  });
+});
