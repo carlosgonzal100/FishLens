@@ -418,14 +418,11 @@ input:focus {
   min-height: min(760px, calc(100vh - 64px));
   padding: clamp(48px, 7vw, 90px);
   border: 1px solid rgb(25 62 59 / 22%);
-  background:
-    linear-gradient(90deg, transparent 49.9%, rgb(25 62 59 / 11%) 50%, transparent 50.1%),
-    #f7f1e2;
+  background: #f7f1e2;
   box-shadow: 0 24px 70px rgb(25 62 59 / 13%);
   display: grid;
-  grid-template-columns: 1fr 1fr;
   align-items: center;
-  gap: clamp(35px, 7vw, 100px);
+  justify-items: center;
 }
 
 .dashboard-card::before {
@@ -508,48 +505,72 @@ input:focus {
   background: #e9e0c8;
 }
 
-/* User Story 6.2: the AI assistant chat button */
-.identify-open-button,
-.library-open-button,
-.chat-open-button {
-  position: absolute;
-  z-index: 2;
-  right: 44px;
-  bottom: 42px;
-  width: 54px;
-  height: 54px;
-  padding: 0;
-  border: 1px solid #193e3b;
+/* The greeting, the action cards, and the fish with the date and clock. */
+.dashboard-content {
+  position: relative;
+  z-index: 1;
+  width: min(760px, 100%);
+  padding-top: 40px;
+}
+
+.dashboard-content h1 {
+  margin: 0;
+  font-family: "Libre Caslon Display", Georgia, serif;
+  font-size: clamp(38px, 4.2vw, 58px);
+  font-weight: 400;
+  line-height: 1.08;
+}
+
+.dashboard-subtitle {
+  margin: 14px 0 0;
+  color: #55706b;
+  font-family: Georgia, serif;
+  font-size: 17px;
+}
+
+.dashboard-actions {
+  margin-top: 34px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
+
+.dashboard-action {
+  min-height: 150px;
+  padding: 18px;
+  border: 1px solid rgb(25 62 59 / 22%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  color: #193e3b;
+  background: rgb(255 255 255 / 45%);
+  text-align: left;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+}
+
+.dashboard-action:hover,
+.dashboard-action:focus-visible {
+  outline: none;
+  border-color: #b27625;
+  background: rgb(255 255 255 / 70%);
+  transform: translateY(-2px);
+}
+
+.dashboard-action-icon {
+  width: 42px;
+  height: 42px;
+  margin-bottom: 10px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   color: #f7f1e2;
   background: #193e3b;
-  box-shadow: 0 10px 24px rgb(25 62 59 / 22%);
-  transition: background-color 160ms ease, transform 160ms ease;
 }
 
-/* User Story 5.1: the fish library button sits next to the chat button. */
-.library-open-button {
-  right: 114px;
-}
-
-.identify-open-button {
-  right: 184px;
-}
-
-.identify-open-button:hover,
-.library-open-button:hover,
-.chat-open-button:hover {
-  background: #28534e;
-  transform: translateY(-1px);
-}
-
-.identify-open-button svg,
-.library-open-button svg,
-.chat-open-button svg {
-  width: 26px;
-  height: 26px;
+.dashboard-action-icon svg {
+  width: 22px;
+  height: 22px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
@@ -557,43 +578,15 @@ input:focus {
   stroke-linejoin: round;
 }
 
-.dashboard-card > .fish-mark {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  filter: drop-shadow(0 12px 9px rgb(25 62 59 / 11%));
+.dashboard-action strong {
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.dashboard-content {
-  position: relative;
-  z-index: 1;
-}
-
-.dashboard-content h1 {
-  font-size: clamp(48px, 5vw, 72px);
-}
-
-.dashboard-content time {
-  margin-top: 42px;
-  padding-top: 24px;
-  border-top: 1px solid rgb(25 62 59 / 28%);
-  display: block;
-}
-
-.dashboard-content time span {
-  display: block;
+.dashboard-action-text {
   color: #55706b;
-  font-family: Georgia, serif;
-  font-size: 16px;
-}
-
-.dashboard-content time strong {
-  display: block;
-  margin-top: 8px;
-  color: #b27625;
-  font-family: "Libre Caslon Display", Georgia, serif;
-  font-size: clamp(32px, 4vw, 48px);
-  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 @media (max-width: 800px) {
@@ -697,28 +690,23 @@ input:focus {
     right: 34px;
   }
 
-  .chat-open-button {
-    right: 28px;
-    bottom: 28px;
-  }
-
-  .library-open-button {
-    right: 94px;
-    bottom: 28px;
-  }
-
-  .identify-open-button {
-    right: 160px;
-    bottom: 28px;
-  }
-
-  .dashboard-card > .fish-mark {
-    width: min(100%, 380px);
-    margin: 0 auto;
+  .dashboard-card {
+    padding: 120px 40px 56px;
+    align-content: start;
   }
 
   .dashboard-content {
-    text-align: center;
+    padding-top: 0;
+  }
+
+  .dashboard-actions {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+
+  .dashboard-action {
+    min-height: 0;
+    padding: 16px;
   }
 }
 
