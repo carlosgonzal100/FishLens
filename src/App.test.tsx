@@ -10,12 +10,21 @@
 // test fails only because of a wording change, update UI. The exception is
 // "Incorrect username or password", which spec.md requires word for word.
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { endSession, getSessionToken, isSignedIn, saveSessionToken, startSession } from "./auth/session";
 import { validateName } from "./auth/validation";
+import { MAX_UPLOAD_BYTES, checkImageFile } from "./profile/profilePicture";
+
+// jsdom can't draw images, so shrinking a picture is faked. Everything else about
+// uploading a picture is real.
+vi.mock("./profile/profilePicture", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./profile/profilePicture")>()),
+  resizeImage: async () => "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+}));
+const RESIZED_PICTURE = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
 
 // Typing into many fields takes longer than the default 5 second limit.
 vi.setConfig({ testTimeout: 30000 });
@@ -57,6 +66,19 @@ const UI = {
   editName: /edit name/i,
   save: /^save$/i,
   nameUpdated: /updated/i,
+  openChat: /ai assistant/i,
+  backToDashboard: /dashboard/i,
+  question: /your question/i,
+  send: /send/i,
+  pictureUpdated: /picture updated/i,
+  chooseFile: /choose a profile picture/i,
+  cameraFile: /take a profile picture/i,
+  pictureRule: /jpeg, png, or webp/i,
+  openLibrary: /fish library/i,
+  backToLibrary: /fish library/i,
+  fishList: /fish species/i,
+  searchFish: /search fish/i,
+  noMatch: /no fish match/i,
 };
 
 // Requirement messages are paragraphs. Looking only at paragraphs stops a test from
@@ -72,6 +94,37 @@ let signOutRequests = 0;
 let signOutUnavailable = false;
 let sessionSequence = 0;
 
+// The questions the fake AI assistant received, and its answer to each one.
+// Claude itself is never called: backend/chat/tests.py and the eval suite test that part.
+let chatQuestions: string[] = [];
+let chatAnswer = (question: string) => `Fake answer to: ${question}`;
+
+// The species in the fake fish database (User Story 5.1). One has every detail
+// and a picture; the other has only its name.
+const STRIPED_BASS = {
+  slug: "striped-bass",
+  commonName: "Striped Bass",
+  water: "saltwater",
+  picture: "/fish/striped-bass.jpg",
+  scientificName: "Morone saxatilis",
+  features: "Silver sides with dark stripes.",
+  habitat: "Bays, inlets, and the surf.",
+  bestBait: "Bunker and clams.",
+  morePictures: [],
+};
+const BLUEFISH = {
+  slug: "bluefish",
+  commonName: "Bluefish",
+  water: "saltwater",
+  picture: null,
+  scientificName: "Pomatomus saltatrix",
+  features: "",
+  habitat: "",
+  bestBait: "",
+  morePictures: [],
+};
+const serverFish = [STRIPED_BASS, BLUEFISH];
+
 // Stands in for the Django backend, so these tests run without a server or a database.
 async function fakeBackend(url: string, options: RequestInit) {
   const reply = (status: number, body: unknown) => ({ status, json: async () => body });
@@ -82,6 +135,33 @@ async function fakeBackend(url: string, options: RequestInit) {
     const header = (options.headers as Record<string, string>).Authorization;
     serverSessions.delete(header);
     return reply(200, { message: "Signed out." });
+  }
+
+  // User Story 5.1: only signed-in users can browse the fish database. Like the
+  // real backend, the list is alphabetical.
+  if (url.includes("/api/fish/")) {
+    const header = (options.headers as Record<string, string>).Authorization;
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
+    if (!account) return reply(401, { errors: { form: "Please sign in again." } });
+    const slug = url.split("/api/fish/")[1].replace("/", "");
+    if (!slug) {
+      const sorted = [...serverFish].sort((a, b) => a.commonName.localeCompare(b.commonName));
+      return reply(200, {
+        fish: sorted.map(({ slug, commonName, water, picture }) => ({ slug, commonName, water, picture })),
+      });
+    }
+    const fish = serverFish.find((saved) => saved.slug === slug);
+    return fish ? reply(200, { fish }) : reply(404, { errors: { form: "That fish isn't in the database." } });
+  }
+
+  // User Story 6.2: only signed-in users can ask the assistant.
+  if (url.endsWith("/api/chat/ask/")) {
+    const header = (options.headers as Record<string, string>).Authorization;
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
+    if (!account) return reply(401, { errors: { form: "Please sign in again." } });
+    const { question } = JSON.parse(String(options.body));
+    chatQuestions.push(question);
+    return reply(200, { answer: chatAnswer(question), source: "llm:v2" });
   }
 
   if (url.endsWith("/me/")) {
@@ -98,6 +178,15 @@ async function fakeBackend(url: string, options: RequestInit) {
     const { firstName, lastName } = JSON.parse(String(options.body));
     account.firstName = firstName;
     account.lastName = lastName;
+    return reply(200, { account });
+  }
+
+  // User Story 2.2: the token decides whose picture changes.
+  if (url.endsWith("/me/picture/")) {
+    const header = (options.headers as Record<string, string>).Authorization;
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
+    if (!account) return reply(401, { errors: { form: "Please sign in again." } });
+    Object.assign(account, { profilePicture: JSON.parse(String(options.body)).picture });
     return reply(200, { account });
   }
 
@@ -135,6 +224,8 @@ beforeEach(() => {
   signOutRequests = 0;
   signOutUnavailable = false;
   sessionSequence = 0;
+  chatQuestions = [];
+  chatAnswer = (question) => `Fake answer to: ${question}`;
   vi.stubGlobal("fetch", fakeBackend);
   user = userEvent.setup();
 });
@@ -630,5 +721,312 @@ describe("INTEGRATION TESTS: server session revocation", () => {
     expect(await screen.findByText(/server session revocation could not be confirmed/i)).toBeInTheDocument();
     expect(getSessionToken()).toBeNull();
     expect(isSignedIn()).toBe(false);
+  });
+});
+
+// Opens the chat from the dashboard's chat button.
+async function openChat() {
+  await user.click(screen.getByRole("button", { name: UI.openChat }));
+  await screen.findByLabelText(UI.question);
+}
+
+// Types a question in the chat and sends it.
+async function ask(question: string) {
+  await user.type(screen.getByLabelText(UI.question), question);
+  await user.click(screen.getByRole("button", { name: UI.send }));
+}
+
+describe("INTEGRATION TESTS: User Story 6.2 - Ask the AI Assistant About Fish", () => {
+  //Signs in, opens the chat from the dashboard, and asks about a species. Expects the
+  //question to reach the backend and the assistant's answer to be shown.
+  //Supports User Story 6.2 AC1
+  it("AC1: a question about a fish species gets a response", async () => {
+    await signInThroughApp();
+    await openChat();
+    chatAnswer = () => "Striped bass have dark stripes along their silver sides.";
+
+    await ask("What does a striped bass look like?");
+
+    expect(await screen.findByText(/dark stripes along their silver sides/i)).toBeInTheDocument();
+    expect(screen.getByText("What does a striped bass look like?")).toBeInTheDocument();
+    expect(chatQuestions).toEqual(["What does a striped bass look like?"]);
+  });
+
+  //Asks where a fish can be caught. Expects the location answer to be shown.
+  //Supports User Story 6.2 AC2
+  it("AC2: a where-to-catch question gets location information", async () => {
+    await signInThroughApp();
+    await openChat();
+    chatAnswer = () => "Fluke are caught in the South Shore bays and inlets.";
+
+    await ask("Where can I catch fluke on Long Island?");
+
+    expect(await screen.findByText(/south shore bays and inlets/i)).toBeInTheDocument();
+    expect(chatQuestions).toEqual(["Where can I catch fluke on Long Island?"]);
+  });
+
+  //Asks what bait to use. Expects the bait answer to be shown.
+  //Supports User Story 6.2 AC3
+  it("AC3: a bait question gets bait information", async () => {
+    await signInThroughApp();
+    await openChat();
+    chatAnswer = () => "Porgy bite well on clams and squid.";
+
+    await ask("What bait should I use for porgy?");
+
+    expect(await screen.findByText(/clams and squid/i)).toBeInTheDocument();
+    expect(chatQuestions).toEqual(["What bait should I use for porgy?"]);
+  });
+
+  //Opens the chat and goes back. Expects the dashboard to show again.
+  it("the back button returns to the dashboard", async () => {
+    await signInThroughApp();
+    await openChat();
+
+    await user.click(screen.getByRole("button", { name: UI.backToDashboard }));
+
+    await waitForDashboard();
+  });
+
+  //An empty question can't be sent.
+  it("the send button stays disabled until a question is typed", async () => {
+    await signInThroughApp();
+    await openChat();
+
+    expect(screen.getByRole("button", { name: UI.send })).toBeDisabled();
+    await user.type(screen.getByLabelText(UI.question), "   ");
+    expect(screen.getByRole("button", { name: UI.send })).toBeDisabled();
+    expect(chatQuestions).toEqual([]);
+  });
+
+  //The backend can't be reached. Expects an error message in the chat instead of a crash.
+  it("shows an error message when the assistant can't be reached", async () => {
+    await signInThroughApp();
+    await openChat();
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("network down");
+    });
+
+    await ask("Where do fluke live?");
+
+    expect(await screen.findByText(/can't reach the assistant/i)).toBeInTheDocument();
+  });
+});
+
+// Picks a file in one of the profile's hidden file inputs, like a user would.
+function pickFile(label: RegExp, file: File) {
+  fireEvent.change(screen.getByLabelText(label), { target: { files: [file] } });
+}
+
+function profilePictureSrc() {
+  return document.querySelector(".profile-avatar img")?.getAttribute("src") ?? null;
+}
+
+const PHOTO = new File(["photo"], "photo.jpg", { type: "image/jpeg" });
+
+describe("UNIT TESTS: profile picture files (User Story 2.2)", () => {
+  //Supports User Story 2.2 AC1: common photo formats from the device are accepted
+  it("accepts JPEG, PNG, and WebP images", () => {
+    for (const type of ["image/jpeg", "image/png", "image/webp"]) {
+      expect(checkImageFile({ type, size: 1000 })).toBeNull();
+    }
+  });
+
+  //SVG can contain scripts, and huge files waste storage, so both are rejected
+  it("rejects SVG, non-images, and files over 10 MB", () => {
+    expect(checkImageFile({ type: "image/svg+xml", size: 1000 })).not.toBeNull();
+    expect(checkImageFile({ type: "application/pdf", size: 1000 })).not.toBeNull();
+    expect(checkImageFile({ type: "image/jpeg", size: MAX_UPLOAD_BYTES + 1 })).not.toBeNull();
+  });
+});
+
+describe("INTEGRATION TESTS: User Story 2.2 - Manage Profile Picture", () => {
+  //Signs in, opens the profile, and picks an image from the device. Expects it to be
+  //saved to the (fake) database.
+  //Supports User Story 2.2 AC1
+  it("AC1: the user can choose an image stored on their device", async () => {
+    await signInThroughApp();
+    await openProfile();
+
+    pickFile(UI.chooseFile, PHOTO);
+
+    await screen.findByText(UI.pictureUpdated, MESSAGE);
+    expect(serverAccounts[0]).toMatchObject({ profilePicture: RESIZED_PICTURE });
+  });
+
+  //Expects the "Take photo" input to open the device camera, then takes a picture with it.
+  //Supports User Story 2.2 AC2
+  it("AC2: the user can take a new picture with the device camera", async () => {
+    await signInThroughApp();
+    await openProfile();
+
+    const camera = screen.getByLabelText(UI.cameraFile);
+    expect(camera).toHaveAttribute("capture", "user");
+    pickFile(UI.cameraFile, PHOTO);
+
+    await screen.findByText(UI.pictureUpdated, MESSAGE);
+    expect(serverAccounts[0]).toMatchObject({ profilePicture: RESIZED_PICTURE });
+  });
+
+  //Expects initials before a picture is set, and the new picture in their place after.
+  //Supports User Story 2.2 AC3
+  it("AC3: the new image is displayed as the profile picture", async () => {
+    await signInThroughApp();
+    await openProfile();
+    expect(profilePictureSrc()).toBeNull();
+
+    pickFile(UI.chooseFile, PHOTO);
+
+    await waitFor(() => expect(profilePictureSrc()).toBe(RESIZED_PICTURE));
+  });
+
+  //Picks an SVG file. Expects the file rule to be shown and nothing to be saved.
+  it("an unsupported file is rejected and nothing is saved", async () => {
+    await signInThroughApp();
+    await openProfile();
+
+    pickFile(UI.chooseFile, new File(["<svg></svg>"], "drawing.svg", { type: "image/svg+xml" }));
+
+    expect(await screen.findByText(UI.pictureRule, MESSAGE)).toBeInTheDocument();
+    expect(serverAccounts[0]).not.toHaveProperty("profilePicture");
+    expect(profilePictureSrc()).toBeNull();
+  });
+});
+
+// Opens the fish library from the dashboard's library button.
+async function openLibrary() {
+  await user.click(screen.getByRole("button", { name: UI.openLibrary }));
+  await screen.findByRole("list", { name: UI.fishList });
+}
+
+describe("INTEGRATION TESTS: User Story 5.1 - Browse Fish Species", () => {
+  //Signs in and opens the fish library from the dashboard. Expects every species in the
+  //(fake) database to be shown, in alphabetical order.
+  //Supports User Story 5.1 AC1
+  it("AC1: the user can see the fish species contained in the database", async () => {
+    await signInThroughApp();
+
+    await openLibrary();
+
+    const names = within(screen.getByRole("list", { name: UI.fishList }))
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(names).toEqual(["Bluefish", "Striped Bass"]);
+  });
+
+  //Opens a species with every detail stored. Expects all of it to be shown, including its
+  //picture, then goes back to the library.
+  //Supports User Story 5.1 AC2
+  it("AC2: selecting a species shows the information stored for it", async () => {
+    await signInThroughApp();
+    await openLibrary();
+
+    await user.click(screen.getByRole("button", { name: "Striped Bass" }));
+
+    expect(await screen.findByRole("heading", { name: "Striped Bass" })).toBeInTheDocument();
+    for (const text of [
+      STRIPED_BASS.scientificName,
+      /saltwater/i,
+      STRIPED_BASS.features,
+      STRIPED_BASS.habitat,
+      STRIPED_BASS.bestBait,
+    ]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    expect(screen.getByRole("img", { name: "Striped Bass" })).toHaveAttribute("src", STRIPED_BASS.picture);
+
+    await user.click(screen.getByRole("button", { name: UI.backToLibrary }));
+    await screen.findByRole("list", { name: UI.fishList });
+  });
+
+  //Opens a species that only has its name stored. Expects no empty sections or picture.
+  //Supports User Story 5.1 AC2 ("the available information")
+  it("a species with only its name stored shows no empty details", async () => {
+    await signInThroughApp();
+    await openLibrary();
+
+    await user.click(screen.getByRole("button", { name: "Bluefish" }));
+
+    expect(await screen.findByRole("heading", { name: "Bluefish" })).toBeInTheDocument();
+    expect(screen.getByText(BLUEFISH.scientificName)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /features|habitat|preferred baits & rigs/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  //Opens the library and goes back. Expects the dashboard to show again.
+  it("the back button returns to the dashboard", async () => {
+    await signInThroughApp();
+    await openLibrary();
+
+    await user.click(screen.getByRole("button", { name: UI.backToDashboard }));
+
+    await waitForDashboard();
+  });
+
+  //The backend can't be reached. Expects an error message instead of a crash.
+  it("shows an error message when the fish database can't be reached", async () => {
+    await signInThroughApp();
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("network down");
+    });
+
+    await user.click(screen.getByRole("button", { name: UI.openLibrary }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/can't reach the fish database/i);
+  });
+});
+
+// The names of the fish showing in the library grid.
+function shownFish() {
+  const list = screen.queryByRole("list", { name: UI.fishList });
+  return list ? within(list).getAllByRole("button").map((button) => button.textContent) : [];
+}
+
+async function searchFor(text: string) {
+  const box = screen.getByLabelText(UI.searchFish);
+  await user.clear(box);
+  if (text) await user.type(box, text);
+}
+
+describe("INTEGRATION TESTS: User Story 5.2 - Search for Fish Species", () => {
+  //Searches for a fish in the (fake) database. Expects only the matching species to be
+  //shown, whatever the capital letters. Clearing the search shows every species again.
+  //Supports User Story 5.2 AC1
+  it("AC1: searching for a species in the database shows the matching species", async () => {
+    await signInThroughApp();
+    await openLibrary();
+
+    await searchFor("STRIPED");
+    expect(shownFish()).toEqual(["Striped Bass"]);
+
+    await searchFor("bass");
+    expect(shownFish()).toEqual(["Striped Bass"]);
+
+    await searchFor("");
+    expect(shownFish()).toEqual(["Bluefish", "Striped Bass"]);
+  });
+
+  //Searches, then opens the fish from the results. Expects its information to be shown.
+  //Supports User Story 5.2 AC2
+  it("AC2: selecting a search result shows that species' information", async () => {
+    await signInThroughApp();
+    await openLibrary();
+    await searchFor("striped");
+
+    await user.click(screen.getByRole("button", { name: "Striped Bass" }));
+
+    expect(await screen.findByRole("heading", { name: "Striped Bass" })).toBeInTheDocument();
+    expect(screen.getByText(STRIPED_BASS.features)).toBeInTheDocument();
+  });
+
+  //Searches for a fish that isn't in the database. Expects a message instead of an empty grid.
+  it("a search with no matches says so", async () => {
+    await signInThroughApp();
+    await openLibrary();
+
+    await searchFor("shark");
+
+    expect(shownFish()).toEqual([]);
+    expect(screen.getByText(UI.noMatch)).toBeInTheDocument();
   });
 });

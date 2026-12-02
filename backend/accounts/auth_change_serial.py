@@ -12,7 +12,9 @@ from .models import (
     AuthenticatorEnrollment,
 )
 from .session_security import active_session
-from .step_up_security import request_digest
+def request_digest(*args, **kwargs):
+    from .step_up_security import request_digest as compute_digest
+    return compute_digest(*args, **kwargs)
 from .passkey_models import PasskeyChallenge
 from .views import read_json
 import json, hashlib

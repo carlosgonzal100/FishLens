@@ -7,7 +7,7 @@ import { getSessionToken } from "./session";
 
 // Uses the live backend unless VITE_API_URL says otherwise, for example
 // VITE_API_URL=http://localhost:8000 to test against Django on your own computer.
-const API_URL = import.meta.env.VITE_API_URL ?? "https://fish-lens-backend.vercel.app";
+export const API_URL = import.meta.env.VITE_API_URL ?? "https://fish-lens-backend.vercel.app";
 const SERVER_ERROR = "We can't reach the server. Please try again.";
 
 export type Account = {
@@ -16,6 +16,7 @@ export type Account = {
   email: string; // saved in lowercase
   username: string; // saved in lowercase
   passwordHash?: string; // the backend never sends this to the app
+  profilePicture?: string | null; // a small JPEG data URL (User Story 2.2)
 };
 
 type FormErrors = Record<string, string>;
@@ -226,4 +227,24 @@ export async function sensitiveChange(token: string, path: string, values: Recor
   if (status !== 200) throw new Error(body.error || `Request failed (${status})`);
   if (body.account && getSessionToken() === token) accounts = [body.account];
   return body as { account?: Account; message?: string };
+}
+
+// Saves a new profile picture for the signed-in user (User Story 2.2).
+// The token decides whose picture changes. Returns any errors, or nothing if it worked.
+export async function updateProfilePicture(picture: string): Promise<FormErrors> {
+  try {
+    const { status, body } = await send("me/picture/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${getSessionToken()}`,
+      },
+      body: JSON.stringify({ picture }),
+    });
+    if (status !== 200) return body.errors;
+    accounts = [body.account]; // show the new picture right away
+    return {};
+  } catch {
+    return { form: SERVER_ERROR };
+  }
 }

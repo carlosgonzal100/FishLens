@@ -75,4 +75,6 @@ urlpatterns += [
     path('me/sensitive/password/', sensitive_views.password),
     path('me/sensitive/email/request/', sensitive_views.email_request),
     path('me/sensitive/email/verify/', sensitive_views.email_verify),
+
+    path("me/picture/", views.update_picture),
 ]

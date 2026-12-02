@@ -2,8 +2,9 @@
 __pycache__/
 *.pyc
 .env
-.env.example
-backend/.env.test
-# Local database backups
+/.env.test
+/.env.test.*
+!.env.example
 /backup
 /backups/
+evals/results.json
