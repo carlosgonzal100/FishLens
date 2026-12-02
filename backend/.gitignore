@@ -4,5 +4,6 @@ __pycache__/
 .env
 .env.example
 backend/.env.test
-backend/backups/
-backups/
+# Local database backups
+/backup
+/backups/
