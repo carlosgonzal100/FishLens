@@ -131,7 +131,7 @@ export default function App() {
       return <AuthenticationSettings onBack={() => setScreen("profile")} />;
 
     case "sensitive-account":
-      return <SensitiveAccountScreen onBack={() => setScreen("profile")} />;
+      return <SensitiveAccountScreen onBack={() => setScreen("profile")} onPasswordChanged={() => { endSession(); clearLoadedAccount(); setScreen("sign-in"); }} />;
     
     case "delete-account":
        return  <DeleteAccountScreen onBack={() => setScreen("profile")} />;

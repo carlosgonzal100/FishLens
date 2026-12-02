@@ -178,3 +178,18 @@ class StepUpChallenge(models.Model):
         constraints = [models.UniqueConstraint(fields=['verification', 'factor'], name='unique_step_up_challenge')]
 
 from .auth_change_lock import AuthenticationChangeLock
+
+
+class PendingEmailChange(models.Model):
+    account = models.OneToOneField(Account, on_delete=models.CASCADE)
+    session = models.ForeignKey(AccountSession, on_delete=models.CASCADE)
+    verification = models.ForeignKey(StepUpVerification, on_delete=models.CASCADE)
+    old_email = models.EmailField()
+    new_email = models.EmailField()
+    code_hash = models.CharField(max_length=128)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        db_table = 'pending_email_changes'

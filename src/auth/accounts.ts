@@ -216,3 +216,14 @@ export function changeTrust(token: string, trust_level: string, authorization: s
 export function removeFactor(token: string, payload: Record<string, unknown>, authorization: string) {
   return postAuthentication<{message: string}>(token, "remove/", {...payload, authorization});
 }
+
+
+export async function sensitiveChange(token: string, path: string, values: Record<string, unknown>) {
+  const { status, body } = await send(`me/sensitive/${path}/`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  if (status !== 200) throw new Error(body.error || `Request failed (${status})`);
+  if (body.account && getSessionToken() === token) accounts = [body.account];
+  return body as { account?: Account; message?: string };
+}

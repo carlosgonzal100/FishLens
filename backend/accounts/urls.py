@@ -67,3 +67,12 @@ urlpatterns += [
 ]
 
 urlpatterns += [path("me/auth-settings/remove/", views.remove_authentication_factor)]
+
+
+from . import sensitive_views
+urlpatterns += [
+    path('me/sensitive/username/', sensitive_views.username),
+    path('me/sensitive/password/', sensitive_views.password),
+    path('me/sensitive/email/request/', sensitive_views.email_request),
+    path('me/sensitive/email/verify/', sensitive_views.email_verify),
+]
