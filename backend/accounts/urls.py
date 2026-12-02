@@ -53,3 +53,17 @@ urlpatterns = [
 
 
 ]
+
+from . import step_up_views
+urlpatterns += [
+    path("me/step-up/start/", step_up_views.start),
+    path("me/step-up/email/request/", step_up_views.email_request),
+    path("me/step-up/email/verify/", step_up_views.email_verify),
+    path("me/step-up/authenticator/verify/", step_up_views.totp_verify),
+    path("me/step-up/passkey/options/", step_up_views.passkey_options),
+    path("me/step-up/passkey/verify/", step_up_views.passkey_verify),
+    path("me/step-up/authorize/", step_up_views.authorize),
+    path("me/step-up/cancel/", step_up_views.cancel),
+]
+
+urlpatterns += [path("me/auth-settings/remove/", views.remove_authentication_factor)]

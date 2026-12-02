@@ -289,6 +289,12 @@ def update_authentication_trust_level(request):
             "required_factors": required,
         }, status=409)
 
+    if level == auth_settings.trust_level:
+        return JsonResponse({"trust_level": level, "enabled_factors": factors, "required_factors": required})
+    from .auth_change_guard import guard
+    denied = guard(request, 'change_trust_level', {'trust_level': level})
+    if denied is not None:
+        return denied
     # Restrict the update to this authenticated account's settings record.
     AuthenticationSettings.objects.filter(pk=auth_settings.pk, account=account).update(trust_level=level)
     return JsonResponse({
@@ -307,6 +313,11 @@ def request_email_verification(request):
             {"error": "Authentication required."},
             status=401,
         )
+
+    from .auth_change_guard import guard
+    denied = guard(request, 'add_factor', {'factor': 'email'}, check_only=True, bootstrap=True)
+    if denied is not None:
+        return denied
 
     # Never accept a destination email address from the request body.
     # Always use the email already associated with this account.
@@ -370,6 +381,11 @@ def verify_email_verification(request):
             {"error": "Authentication required."},
             status=401,
         )
+
+    from .auth_change_guard import guard
+    denied = guard(request, 'add_factor', {'factor': 'email'}, check_only=True, bootstrap=True)
+    if denied is not None:
+        return denied
 
     data = read_json(request)
 
@@ -441,6 +457,11 @@ def verify_email_verification(request):
             status=400,
         )
 
+    from .auth_change_guard import guard
+    denied = guard(request, 'add_factor', {'factor': 'email'}, check_only=False, bootstrap=True)
+    if denied is not None:
+        return denied
+
     updated = (
         EmailVerificationChallenge.objects
         .filter(
@@ -482,6 +503,11 @@ def start_authenticator_enrollment(request):
             {"error": "Authentication required."},
             status=401,
         )
+
+    from .auth_change_guard import guard
+    denied = guard(request, 'add_factor', {'factor': 'authenticator'}, check_only=True, bootstrap=True)
+    if denied is not None:
+        return denied
 
     # Do not replace an already-active authenticator.
     enrollment = AuthenticatorEnrollment.objects.filter(
@@ -563,6 +589,11 @@ def verify_authenticator_enrollment(request):
             {"error": "Authentication required."},
             status=401,
         )
+
+    from .auth_change_guard import guard
+    denied = guard(request, 'add_factor', {'factor': 'authenticator'}, check_only=True, bootstrap=True)
+    if denied is not None:
+        return denied
 
     data = read_json(request)
 
@@ -697,6 +728,11 @@ def verify_authenticator_enrollment(request):
 
 
    
+    from .auth_change_guard import guard
+    denied = guard(request, 'add_factor', {'factor': 'authenticator'}, check_only=False, bootstrap=True)
+    if denied is not None:
+        return denied
+
     # Activate only if the enrollment is still eligible.
     updated = (
         AuthenticatorEnrollment.objects
@@ -741,3 +777,58 @@ def verify_authenticator_enrollment(request):
         }
     )
 
+
+@require_POST
+def remove_authentication_factor(request):
+    account = signed_in_account(request)
+    if account is None:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+    data = read_json(request) or {}
+    factor = data.get('factor')
+    if factor not in ('email', 'authenticator', 'passkey'):
+        return JsonResponse({'error': 'Invalid factor.'}, status=400)
+    from .passkey_models import PasskeyCredential, PasskeyChallenge
+    from .auth_change_guard import guard
+    from .models import StepUpVerification
+    auth, _ = AuthenticationSettings.objects.get_or_create(account=account)
+    factors = configured_authentication_factors(account, auth)
+    if factor not in factors:
+        return JsonResponse({'error': 'Factor not configured.'}, status=409)
+    payload = {'factor': factor}
+    keys = PasskeyCredential.objects.filter(account=account)
+    target = None
+    if factor == 'passkey':
+        key_id = data.get('credential_id')
+        if not isinstance(key_id, str):
+            return JsonResponse({'error': 'Credential ID required.'}, status=400)
+        target = keys.filter(credential_id=key_id)
+        if not target.exists():
+            return JsonResponse({'error': 'Passkey not found.'}, status=404)
+        payload['credential_id'] = key_id
+    loses_factor = factor != 'passkey' or keys.count() == 1
+    if len(factors) - int(loses_factor) < TRUST_REQUIREMENTS[auth.trust_level]:
+        return JsonResponse({'error': 'Lower your trust level before removing this method.'}, status=409)
+    denied = guard(request, 'remove_factor', payload)
+    if denied is not None:
+        return denied
+    if factor == 'email':
+        auth.email_verified = False
+        auth.save(update_fields=['email_verified'])
+        EmailVerificationChallenge.objects.filter(account=account).delete()
+    elif factor == 'authenticator':
+        auth.authenticator_verified = False
+        auth.save(update_fields=['authenticator_verified'])
+        AuthenticatorEnrollment.objects.filter(account=account).delete()
+    else:
+        target.delete()
+        PasskeyChallenge.objects.filter(account=account).delete()
+    StepUpVerification.objects.filter(session__account_id=account.pk, cancelled_at__isnull=True).update(cancelled_at=timezone.now())
+    return JsonResponse({'message': 'Authentication method removed.'})
+
+from .auth_change_serial import serialized
+update_authentication_trust_level = serialized(None, None)(update_authentication_trust_level)
+remove_authentication_factor = serialized(None, None)(remove_authentication_factor)
+request_email_verification = serialized('email', 'start')(request_email_verification)
+verify_email_verification = serialized('email', 'verify')(verify_email_verification)
+start_authenticator_enrollment = serialized('authenticator', 'start')(start_authenticator_enrollment)
+verify_authenticator_enrollment = serialized('authenticator', 'verify')(verify_authenticator_enrollment)

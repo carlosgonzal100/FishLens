@@ -124,3 +124,57 @@ class AccountSession(models.Model):
 
     class Meta:
         db_table = "account_sessions"
+
+class StepUpVerification(models.Model):
+    """Pending verification bound to one account session and requested change."""
+    session = models.ForeignKey(AccountSession, on_delete=models.CASCADE, related_name="step_up_verifications")
+    action = models.CharField(max_length=40)
+    request_digest = models.CharField(max_length=64)
+    trust_level = models.CharField(max_length=10, choices=AuthenticationSettings.TRUST_CHOICES)
+    required_factors = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "step_up_verifications"
+
+
+class StepUpFactorProof(models.Model):
+    """One successful proof per distinct method per verification."""
+    FACTOR_CHOICES = [("email", "Email"), ("authenticator", "Authenticator"), ("passkey", "Passkey")]
+    verification = models.ForeignKey(StepUpVerification, on_delete=models.CASCADE, related_name="factor_proofs")
+    factor = models.CharField(max_length=16, choices=FACTOR_CHOICES)
+    verified_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "step_up_factor_proofs"
+        constraints = [models.UniqueConstraint(fields=["verification", "factor"], name="unique_step_up_factor")]
+
+
+class StepUpAuthorization(models.Model):
+    """At most one authorization per verification; only its hash is stored."""
+    verification = models.OneToOneField(StepUpVerification, on_delete=models.CASCADE, related_name="authorization")
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "step_up_authorizations"
+
+
+class StepUpChallenge(models.Model):
+    verification = models.ForeignKey(StepUpVerification, on_delete=models.CASCADE)
+    factor = models.CharField(max_length=16)
+    secret_hash = models.CharField(max_length=128)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveIntegerField(default=0)
+    used = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = 'step_up_challenges'
+        constraints = [models.UniqueConstraint(fields=['verification', 'factor'], name='unique_step_up_challenge')]
+
+from .auth_change_lock import AuthenticationChangeLock

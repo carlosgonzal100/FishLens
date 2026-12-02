@@ -143,18 +143,18 @@ async function postAuthentication<T>(token: string, path: string, values: Record
   if (status < 200 || status >= 300) throw new Error(typeof body.error === "string" ? body.error : typeof body.errors?.form === "string" ? body.errors.form : `Request failed (${status})`);
   return body as T;
 }
-export function requestEmailVerification(token: string) {
-  return postAuthentication<{ message: string; expires_in_seconds: number }>(token, "email/request/", {});
+export function requestEmailVerification(token: string, proof: EnrollmentProof = {}) {
+  return postAuthentication<{ message: string; expires_in_seconds: number }>(token, "email/request/", proof);
 }
-export function verifyEmailVerification(token: string, code: string) {
-  return postAuthentication<{ message: string; email_verified: boolean }>(token, "email/verify/", { code });
+export function verifyEmailVerification(token: string, code: string, proof: EnrollmentProof = {}) {
+  return postAuthentication<{ message: string; email_verified: boolean }>(token, "email/verify/", { code, ...proof });
 }
 
-export function startAuthenticatorEnrollment(token: string) {
-  return postAuthentication<{ message: string; setup_uri: string; verified: boolean }>(token, "authenticator/start/", {});
+export function startAuthenticatorEnrollment(token: string, proof: EnrollmentProof = {}) {
+  return postAuthentication<{ message: string; setup_uri: string; verified: boolean }>(token, "authenticator/start/", proof);
 }
-export function verifyAuthenticatorEnrollment(token: string, code: string) {
-  return postAuthentication<{ message: string; authenticator_verified: boolean }>(token, "authenticator/verify/", { code });
+export function verifyAuthenticatorEnrollment(token: string, code: string, proof: EnrollmentProof = {}) {
+  return postAuthentication<{ message: string; authenticator_verified: boolean }>(token, "authenticator/verify/", { code, ...proof });
 }
 
 export type PasskeySummary = { id: string; label: string; created_at: string };
@@ -165,10 +165,10 @@ export async function listPasskeys(token: string): Promise<PasskeySummary[]> {
   if (status !== 200) throw new Error(`Unable to load passkeys (${status})`);
   return body.passkeys;
 }
-export async function registerPasskey(token: string, label: string) {
-  const optionsJSON = await postAuthentication<Parameters<typeof startRegistration>[0]["optionsJSON"]>(token, "passkeys/register/options/", {});
+export async function registerPasskey(token: string, label: string, proof: EnrollmentProof = {}) {
+  const optionsJSON = await postAuthentication<Parameters<typeof startRegistration>[0]["optionsJSON"]>(token, "passkeys/register/options/", proof);
   const credential = await startRegistration({ optionsJSON });
-  return postAuthentication<{ message: string; credential_id: string }>(token, "passkeys/register/verify/", { credential, label });
+  return postAuthentication<{ message: string; credential_id: string }>(token, "passkeys/register/verify/", { credential, label, ...proof });
 }
 export async function testPasskey(token: string) {
   const optionsJSON = await postAuthentication<Parameters<typeof startAuthentication>[0]["optionsJSON"]>(token, "passkeys/authenticate/options/", {});
@@ -196,4 +196,23 @@ export async function revokeSession(token: string): Promise<boolean> {
 
 export function clearLoadedAccount(): void {
   accounts = [];
+}
+
+export type EnrollmentProof = { authorization?: string; current_password?: string };
+export type VerificationState = { verification_id: string; required_factors: number; enabled_factors: string[]; verified_factors: string[]; ready: boolean };
+export async function stepUp<T>(token: string, path: string, values: Record<string, unknown>): Promise<T> {
+  const {status, body} = await send(`me/step-up/${path}/`, {method: "POST", headers: {Authorization: `Bearer ${token}`, "Content-Type": "application/json"}, body: JSON.stringify(values)});
+  if (status < 200 || status >= 300) throw new Error(body.error || "Verification failed");
+  return body as T;
+}
+export async function verifyStepUpPasskey(token: string, verification_id: string) {
+  const optionsJSON = await stepUp<Parameters<typeof startAuthentication>[0]["optionsJSON"]>(token, "passkey/options", {verification_id});
+  const credential = await startAuthentication({optionsJSON});
+  return stepUp<VerificationState>(token, "passkey/verify", {verification_id, credential});
+}
+export function changeTrust(token: string, trust_level: string, authorization: string) {
+  return postAuthentication<AuthenticationSettings>(token, "trust-level/", {trust_level, authorization});
+}
+export function removeFactor(token: string, payload: Record<string, unknown>, authorization: string) {
+  return postAuthentication<{message: string}>(token, "remove/", {...payload, authorization});
 }

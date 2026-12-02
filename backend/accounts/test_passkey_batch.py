@@ -2,7 +2,6 @@
 import json
 from django.test import TestCase, override_settings
 from django.contrib.auth.hashers import make_password
-from django.core import signing
 from .session_security import issue_session
 from .models import Account, AuthenticationSettings
 from .passkey_models import PasskeyCredential, PasskeyChallenge

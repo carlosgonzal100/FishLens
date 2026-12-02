@@ -64,6 +64,10 @@ def passkey_register_options(request):
     account = _auth(request)
     if account is None:
         return JsonResponse(SIGN_IN_AGAIN, status=401)
+    from .auth_change_guard import guard
+    denied = guard(request, 'add_factor', {'factor': 'passkey'}, check_only=True, bootstrap=True)
+    if denied is not None:
+        return denied
     rp_id, _ = _config()
     existing = list(PasskeyCredential.objects.filter(account=account))
     options = generate_registration_options(
@@ -104,6 +108,10 @@ def passkey_register_verify(request):
         credential_id = bytes_to_base64url(result.credential_id)
         if PasskeyCredential.objects.filter(credential_id=credential_id).exists():
             return JsonResponse({'error': 'Passkey already registered.'}, status=409)
+        from .auth_change_guard import guard
+        denied = guard(request, 'add_factor', {'factor': 'passkey'}, bootstrap=True)
+        if denied is not None:
+            return denied
         from django.db import IntegrityError
         try:
             PasskeyCredential.objects.create(
@@ -188,3 +196,7 @@ def passkey_list(request):
         {'id': p.credential_id, 'label': p.label, 'created_at': p.created_at.isoformat()}
         for p in PasskeyCredential.objects.filter(account=account)
     ]})
+
+from .auth_change_serial import serialized
+passkey_register_options = serialized("passkey", "start")(passkey_register_options)
+passkey_register_verify = serialized("passkey", "verify")(passkey_register_verify)
