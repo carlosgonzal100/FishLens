@@ -1,3 +1,4 @@
+import { PHOTO_CREDITS } from "../fish/photoCredits";
 import { useEffect, useState } from "react";
 import Brand from "../components/Brand";
 import { loadFish, loadFishList, type FishCard, type FishDetails } from "../fish/fishDatabase";
@@ -94,7 +95,7 @@ export default function FishLibraryScreen({ onBack, openSlug }: { onBack: () => 
                   {matchingFish.map((fish) => (
                     <li key={fish.slug}>
                       <button className="library-fish" type="button" onClick={() => void openFish(fish.slug)}>
-                        {fish.picture && <img src={fish.picture} alt="" />}
+                        {fish.picture && <img src={fish.picture} alt="" loading="lazy" />}
                         <span>{fish.commonName}</span>
                       </button>
                     </li>
@@ -117,6 +118,7 @@ function FishInformation({ fish }: { fish: FishDetails }) {
     { heading: "Preferred baits & rigs", text: fish.bestBait },
   ].filter((section) => section.text);
   const pictures = [fish.picture, ...fish.morePictures].filter(Boolean) as string[];
+  const credit = PHOTO_CREDITS[fish.slug];
 
   return (
     <article className="fish-info">
@@ -130,6 +132,14 @@ function FishInformation({ fish }: { fish: FishDetails }) {
             <img key={picture} src={picture} alt={fish.commonName} />
           ))}
         </div>
+      )}
+      {pictures.length > 0 && credit && (
+        <p className="fish-photo-credit">
+          {credit.credit},{" "}
+          <a href={credit.link} target="_blank" rel="noreferrer">
+            {credit.site}
+          </a>
+        </p>
       )}
 
       {sections.map((section) => (
