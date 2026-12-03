@@ -78,10 +78,17 @@ def recognize(client, token, signed_id):
     return response.json()
 
 
+def common_name(species):
+    """The species' common name from Fishial (e.g. "Striped bass"), or None."""
+    title = (species.get("fishangler-data") or {}).get("title")
+    return title.strip() if isinstance(title, str) and title.strip() else None
+
+
 def best_match(recognition):
-    """Returns (scientific name, accuracy) of the most likely species, or None."""
+    """Returns (scientific name, accuracy, common name or None) of the most likely
+    species, or None."""
     candidates = [
-        (species["name"], float(species["accuracy"]))
+        (species["name"], float(species["accuracy"]), common_name(species))
         for fish in recognition.get("results", [])
         for species in fish.get("species", [])
     ]
@@ -91,7 +98,8 @@ def best_match(recognition):
 def identify_photo(photo, client=None):
     """Identifies the fish in a JPEG photo (bytes).
 
-    Returns {"identified": True, "scientificName": ..., "accuracy": ...},
+    Returns {"identified": True, "scientificName": ..., "commonName": ... or None,
+    "accuracy": ...},
     {"identified": False} when no fish is found or Fishial isn't sure enough,
     or raises FishialError when Fishial fails, so the caller can fall back.
     """
@@ -105,4 +113,4 @@ def identify_photo(photo, client=None):
 
     if not match or match[1] < MIN_ACCURACY:
         return {"identified": False}
-    return {"identified": True, "scientificName": match[0], "accuracy": round(match[1], 2)}
+    return {"identified": True, "scientificName": match[0], "commonName": match[2], "accuracy": round(match[1], 2)}

@@ -903,6 +903,18 @@ describe("INTEGRATION TESTS: User Story 2.2 - Manage Profile Picture", () => {
   });
 });
 
+// The fish saved on the device for offline use (offline mode).
+const SAVED_LIBRARY_KEY = "fishlens-saved-fish-library";
+function savedFish(): string[] {
+  return Object.keys(JSON.parse(localStorage.getItem(SAVED_LIBRARY_KEY) ?? "{}").details ?? {}).sort();
+}
+
+// Waits until the app has saved the whole fish library on the device, which it
+// starts doing when the dashboard opens.
+async function waitForSavedLibrary() {
+  await waitFor(() => expect(savedFish()).toEqual(["bluefish", "striped-bass"]));
+}
+
 // Opens the fish library from the dashboard's library button.
 async function openLibrary() {
   await user.click(screen.getByRole("button", { name: UI.openLibrary }));
@@ -973,9 +985,12 @@ describe("INTEGRATION TESTS: User Story 5.1 - Browse Fish Species", () => {
     await waitForDashboard();
   });
 
-  //The backend can't be reached. Expects an error message instead of a crash.
+  //The backend can't be reached and no copy is saved on the device. Expects an error
+  //message instead of a crash.
   it("shows an error message when the fish database can't be reached", async () => {
     await signInThroughApp();
+    await waitForSavedLibrary();
+    localStorage.removeItem(SAVED_LIBRARY_KEY);
     vi.stubGlobal("fetch", async () => {
       throw new Error("network down");
     });
@@ -1038,6 +1053,25 @@ describe("INTEGRATION TESTS: User Story 5.2 - Search for Fish Species", () => {
 
     expect(shownFish()).toEqual([]);
     expect(screen.getByText(UI.noMatch)).toBeInTheDocument();
+  });
+});
+
+describe("INTEGRATION TESTS: Offline mode - Fish Library", () => {
+  //Signs in, which saves the library on the device. Then the internet goes away. Expects
+  //the library and a fish that was never opened to still show.
+  it("the saved fish library can be browsed with no internet", async () => {
+    await signInThroughApp();
+    await waitForSavedLibrary();
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("no internet");
+    });
+
+    await openLibrary();
+    expect(shownFish()).toEqual(["Bluefish", "Striped Bass"]);
+
+    await user.click(screen.getByRole("button", { name: "Striped Bass" }));
+    expect(await screen.findByRole("heading", { name: "Striped Bass" })).toBeInTheDocument();
+    expect(screen.getByText(STRIPED_BASS.features)).toBeInTheDocument();
   });
 });
 
@@ -1111,6 +1145,21 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     expect(within(result).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  //The (fake) AI identifies a species that isn't in the fish database, and sends its
+  //common name. Expects both the common and scientific names, with no link.
+  //Supports User Story 6.1 AC3
+  it("a species not in the fish library shows its common and scientific names", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: true, scientificName: "Esox lucius", commonName: "Northern pike", accuracy: 0.97, fish: null, source: "fishial" };
+
+    await identifyPhoto();
+
+    const result = await screen.findByRole("status");
+    expect(within(result).getByRole("heading", { name: "Northern pike" })).toBeInTheDocument();
+    expect(within(result).getByText("Esox lucius")).toBeInTheDocument();
+    expect(within(result).getByText(UI.notInLibrary)).toBeInTheDocument();
+  });
+
   //The (fake) AI can't identify the fish. Expects the user to be told so.
   //Supports User Story 6.1 AC4
   it("AC4: a fish that can't be identified is reported as not identified", async () => {
@@ -1139,8 +1188,8 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     expect(await screen.findByText(STRIPED_BASS.features)).toBeInTheDocument();
   });
 
-  //No internet at all. Expects the device's model to make a guess, with no link, since the
-  //fish library can't be reached.
+  //No internet at all, and the guessed fish isn't saved on the device. Expects the device's
+  //model to make a guess, with no link.
   it("offline: with no internet, the device's model makes a guess without a link", async () => {
     await signInThroughApp();
     offlineGuess = async () => ({ slug: "black-sea-bass", confidence: 0.93 });
@@ -1164,6 +1213,25 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     openApp();
 
     expect(modelPreloads).toBe(1);
+  });
+
+  //No internet at all, and the guessed fish is in the saved library. Expects the guess to
+  //link to its page, which opens from the saved copy.
+  it("offline: with no internet, a guess links to the saved fish page", async () => {
+    await signInThroughApp();
+    await waitForSavedLibrary();
+    await user.click(screen.getByRole("button", { name: UI.openIdentify }));
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("no internet");
+    });
+
+    pickFile(UI.takeFishPhoto, PHOTO);
+    await user.click(await screen.findByRole("button", { name: UI.identify }));
+
+    const result = await screen.findByRole("status");
+    expect(result).toHaveTextContent(UI.offlineGuess);
+    await user.click(within(result).getByRole("button", { name: UI.seeInLibrary }));
+    expect(await screen.findByText(STRIPED_BASS.features)).toBeInTheDocument();
   });
 
   //The device's model isn't sure enough. Expects "couldn't identify", like AC4 online.

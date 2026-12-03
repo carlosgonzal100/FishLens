@@ -7,6 +7,7 @@
 
 import { API_URL } from "../auth/accounts";
 import { getSessionToken } from "../auth/session";
+import { isFishSaved } from "./fishDatabase";
 import { identifyOffline, nameFromSlug } from "./offlineModel";
 
 const SERVER_ERROR = "We can't reach the server right now. Please try again.";
@@ -15,12 +16,13 @@ const SERVER_ERROR = "We can't reach the server right now. Please try again.";
 const MAX_SIDE = 1024;
 
 export type Identification =
-  // AC3: the species, and its fish page when it's in our database
-  | { kind: "identified"; scientificName: string; fish: { slug: string; commonName: string } | null }
+  // AC3: the species, its common name from Fishial (if it sent one), and its fish
+  // page when it's in our database
+  | { kind: "identified"; scientificName: string; commonName: string | null; fish: { slug: string; commonName: string } | null }
   // AC4: no fish found, or Fishial wasn't sure enough
   | { kind: "not-identified" }
   // The device's model made a guess, which can be wrong. It links to the fish
-  // page only when the server (and so the fish library) can be reached.
+  // page when the server can be reached or the page is saved on the device.
   | { kind: "offline-guess"; slug: string; name: string; linked: boolean }
   // Neither Fishial nor the device's model could be used
   | { kind: "unavailable" }
@@ -62,7 +64,7 @@ export async function identifyFish(photo: string): Promise<Identification> {
   try {
     const guess = await identifyOffline(photo);
     if (!guess) return { kind: "not-identified" }; // the model isn't sure enough
-    return { kind: "offline-guess", slug: guess.slug, name: nameFromSlug(guess.slug), linked: online.reachedServer };
+    return { kind: "offline-guess", slug: guess.slug, name: nameFromSlug(guess.slug), linked: online.reachedServer || isFishSaved(guess.slug) };
   } catch {
     return { kind: "unavailable" }; // the model couldn't be loaded either
   }
@@ -92,7 +94,7 @@ async function askFishial(photo: string): Promise<FishialAnswer> {
       return { kind: "error", message: body.errors?.form ?? SERVER_ERROR };
     }
     if (body.identified) {
-      return { kind: "identified", scientificName: body.scientificName, fish: body.fish ?? null };
+      return { kind: "identified", scientificName: body.scientificName, commonName: body.commonName ?? null, fish: body.fish ?? null };
     }
     // Fishial is down, slow, or out of credits.
     return body.unavailable ? { kind: "fallback", reachedServer: true } : { kind: "not-identified" };

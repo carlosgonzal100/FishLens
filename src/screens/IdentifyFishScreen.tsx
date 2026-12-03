@@ -175,11 +175,13 @@ function IdentificationResult({
   }
 
   // AC3: the species, linked to its page in the fish library when we have one.
+  // Shows the common name (our database's, else Fishial's) and the scientific name.
+  const name = result.fish?.commonName ?? result.commonName ?? result.scientificName;
   return (
     <div className="identify-result" role="status">
       <p className="identify-label">This looks like</p>
-      <h2>{result.fish ? result.fish.commonName : result.scientificName}</h2>
-      {result.fish && <p className="fish-scientific">{result.scientificName}</p>}
+      <h2>{name}</h2>
+      {name !== result.scientificName && <p className="fish-scientific">{result.scientificName}</p>}
       {result.fish ? (
         <button className="identify-button" type="button" onClick={() => onOpenFish(result.fish!.slug)}>
           See {result.fish.commonName} in the Fish Library

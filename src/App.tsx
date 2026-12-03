@@ -1,7 +1,8 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadSignedInAccount } from "./auth/accounts";
 import { endSession, isSignedIn } from "./auth/session";
+import { saveFishLibraryForOffline } from "./fish/fishDatabase";
 import { preloadOfflineModel } from "./fish/offlineModel";
 import SplashScreen from "./screens/SplashScreen";
 import StarterScreen from "./screens/StarterScreen";
@@ -73,6 +74,16 @@ export default function App() {
     PROTECTED_SCREENS.includes(screen) && !isSignedIn()
       ? "starter"
       : screen;
+
+  // Offline mode: once signed in, save the fish library on the device so it can
+  // be read later with no internet. Once each time the app opens.
+  const librarySaved = useRef(false);
+  useEffect(() => {
+    if (current === "dashboard" && !librarySaved.current) {
+      librarySaved.current = true;
+      void saveFishLibraryForOffline();
+    }
+  }, [current]);
 
   switch (current) {
     case "splash":
