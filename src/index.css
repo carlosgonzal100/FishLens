@@ -249,31 +249,28 @@ h1 {
   text-transform: uppercase;
 }
 
+/* Sign In and Register: a slim green bar with the Back button on top, and the
+   form below it. The fish picture is hidden so it isn't above the form. */
 .login-panel {
-  grid-template-columns: 0.87fr 1.13fr;
+  display: flex;
+  flex-direction: column;
 }
 
 .login-illustration {
   position: relative;
-  min-height: 650px;
-  padding: 48px;
+  padding: 24px 48px;
   background: #193e3b;
   color: #f7f1e2;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
 }
 
 .login-illustration::before {
-  border-color: rgb(247 241 226 / 27%);
+  display: none;
 }
 
 .back-button {
-  position: absolute;
-  z-index: 1;
-  top: 48px;
-  left: 48px;
   padding: 0;
   border: 0;
   color: #f7f1e2;
@@ -288,21 +285,13 @@ h1 {
   font-size: 16px;
 }
 
-.login-plate {
-  width: 100%;
-  text-align: center;
-}
-
-.fish-mark {
-  width: min(100%, 400px);
-}
-
+.login-plate,
 .login-illustration .brand {
-  position: absolute;
-  bottom: 48px;
+  display: none;
 }
 
 .login-form-wrap {
+  flex: 1;
   padding: clamp(52px, 8vw, 112px);
   display: flex;
   align-items: center;
@@ -612,11 +601,11 @@ input:focus {
   }
 
   .starter-panel {
-    grid-template-rows: auto auto;
+    grid-template-rows: auto;
   }
 
   .starter-content {
-    min-height: 58vh;
+    min-height: 100vh;
     padding: 64px 28px 46px;
   }
 
@@ -624,11 +613,9 @@ input:focus {
     font-size: clamp(47px, 14vw, 67px);
   }
 
+  /* On phones the fish picture would sit below the buttons, so it's hidden. */
   .book-panel {
-    min-height: 420px;
-    padding: 48px 32px 90px;
-    border-top: 1px solid rgb(25 62 59 / 23%);
-    border-left: 0;
+    display: none;
   }
 
   .fish-illustration {
@@ -641,21 +628,7 @@ input:focus {
   }
 
   .login-illustration {
-    min-height: 330px;
-    padding: 66px 35px 46px;
-  }
-
-  .fish-mark {
-    width: min(100%, 260px);
-  }
-
-  .login-illustration .brand {
-    display: none;
-  }
-
-  .back-button {
-    top: 35px;
-    left: 35px;
+    padding: 22px 28px;
   }
 
   .login-form-wrap {
