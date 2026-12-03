@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { loadSignedInAccount } from "./auth/accounts";
 import { endSession, isSignedIn } from "./auth/session";
+import { preloadOfflineModel } from "./fish/offlineModel";
 import SplashScreen from "./screens/SplashScreen";
 import StarterScreen from "./screens/StarterScreen";
 import SignInScreen from "./screens/SignInScreen";
@@ -45,6 +46,12 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("splash");
   // User Story 6.1: the identified fish the library opens to, if any.
   const [libraryFish, setLibraryFish] = useState<string | undefined>();
+
+  // User Story 6.1 offline fallback: download the fish model while there's
+  // internet, so it can still identify fish if the connection drops later.
+  useEffect(() => {
+    preloadOfflineModel();
+  }, []);
 
   // When the app opens: show the splash, then go to the dashboard if already
   // signed in (US 1.1), otherwise to the starter screen. A saved token the
