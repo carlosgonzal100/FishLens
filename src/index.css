@@ -612,11 +612,11 @@ input:focus {
   }
 
   .starter-panel {
-    grid-template-rows: auto auto;
+    grid-template-rows: auto;
   }
 
   .starter-content {
-    min-height: 58vh;
+    min-height: 100vh;
     padding: 64px 28px 46px;
   }
 
@@ -624,11 +624,9 @@ input:focus {
     font-size: clamp(47px, 14vw, 67px);
   }
 
+  /* On phones the fish picture would sit below the buttons, so it's hidden. */
   .book-panel {
-    min-height: 420px;
-    padding: 48px 32px 90px;
-    border-top: 1px solid rgb(25 62 59 / 23%);
-    border-left: 0;
+    display: none;
   }
 
   .fish-illustration {
@@ -640,22 +638,25 @@ input:focus {
     flex-direction: column;
   }
 
+  /* On phones the green panel is a slim bar with the Back button, and the
+     fish picture is hidden so it doesn't sit above the form. */
   .login-illustration {
-    min-height: 330px;
-    padding: 66px 35px 46px;
+    min-height: 0;
+    padding: 22px 28px;
+    align-items: flex-start;
   }
 
-  .fish-mark {
-    width: min(100%, 260px);
+  .login-illustration::before {
+    display: none;
   }
 
+  .login-plate,
   .login-illustration .brand {
     display: none;
   }
 
   .back-button {
-    top: 35px;
-    left: 35px;
+    position: static;
   }
 
   .login-form-wrap {
