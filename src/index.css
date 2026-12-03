@@ -249,31 +249,28 @@ h1 {
   text-transform: uppercase;
 }
 
+/* Sign In and Register: a slim green bar with the Back button on top, and the
+   form below it. The fish picture is hidden so it isn't above the form. */
 .login-panel {
-  grid-template-columns: 0.87fr 1.13fr;
+  display: flex;
+  flex-direction: column;
 }
 
 .login-illustration {
   position: relative;
-  min-height: 650px;
-  padding: 48px;
+  padding: 24px 48px;
   background: #193e3b;
   color: #f7f1e2;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
 }
 
 .login-illustration::before {
-  border-color: rgb(247 241 226 / 27%);
+  display: none;
 }
 
 .back-button {
-  position: absolute;
-  z-index: 1;
-  top: 48px;
-  left: 48px;
   padding: 0;
   border: 0;
   color: #f7f1e2;
@@ -288,21 +285,13 @@ h1 {
   font-size: 16px;
 }
 
-.login-plate {
-  width: 100%;
-  text-align: center;
-}
-
-.fish-mark {
-  width: min(100%, 400px);
-}
-
+.login-plate,
 .login-illustration .brand {
-  position: absolute;
-  bottom: 48px;
+  display: none;
 }
 
 .login-form-wrap {
+  flex: 1;
   padding: clamp(52px, 8vw, 112px);
   display: flex;
   align-items: center;
@@ -638,25 +627,8 @@ input:focus {
     flex-direction: column;
   }
 
-  /* On phones the green panel is a slim bar with the Back button, and the
-     fish picture is hidden so it doesn't sit above the form. */
   .login-illustration {
-    min-height: 0;
     padding: 22px 28px;
-    align-items: flex-start;
-  }
-
-  .login-illustration::before {
-    display: none;
-  }
-
-  .login-plate,
-  .login-illustration .brand {
-    display: none;
-  }
-
-  .back-button {
-    position: static;
   }
 
   .login-form-wrap {
