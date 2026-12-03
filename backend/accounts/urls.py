@@ -78,3 +78,5 @@ urlpatterns += [
 
     path("me/picture/", views.update_picture),
 ]
+
+urlpatterns += [path('me/sensitive/delete/', sensitive_views.delete_account)]

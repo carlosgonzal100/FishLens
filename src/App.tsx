@@ -150,7 +150,7 @@ export default function App() {
       return <SensitiveAccountScreen onBack={() => setScreen("profile")} onPasswordChanged={() => { endSession(); clearLoadedAccount(); setScreen("sign-in"); }} />;
     
     case "delete-account":
-       return  <DeleteAccountScreen onBack={() => setScreen("profile")} />;
+       return  <DeleteAccountScreen onBack={() => setScreen("profile")} onDeleted={() => { endSession(); clearLoadedAccount(); setSignOutWarning(""); setScreen("sign-in"); }} />;
 
     default:
       return <StarterScreen onSignIn={() => setScreen("sign-in")} onRegister={() => setScreen("register")} />;

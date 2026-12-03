@@ -140,3 +140,14 @@ def email_verify(session, account, data):
     EmailVerificationChallenge.objects.filter(account=account).delete()
     invalidate(account)
     return JsonResponse({'account':public_account(account)})
+
+
+@protected
+def delete_account(session, account, data):
+    if data.get('confirmed') is not True:
+        return error('Explicit deletion confirmation is required.')
+    service.consume(session, data.get('authorization'), 'delete_account', {'confirmed': True})
+    # Revoke access before removing the account and its dependent records.
+    revoke_account_sessions(account)
+    account.delete()
+    return JsonResponse({'message': 'Account deleted.'})

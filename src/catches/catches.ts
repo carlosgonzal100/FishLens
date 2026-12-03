@@ -66,3 +66,13 @@ export function summarizeCatches(catches: Catch[]): CatchSummary {
   }
   return { totalCaught: catches.length, biggest };
 }
+
+
+// Remove only the deleted user's local catch history on this browser.
+export function removeLocalCatches(username: string): void {
+  try {
+    const all = loadAll();
+    delete all[username];
+    window.localStorage.setItem(CATCHES_KEY, JSON.stringify(all));
+  } catch { /* Browser storage may be unavailable. */ }
+}
