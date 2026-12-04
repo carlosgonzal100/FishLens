@@ -9,7 +9,7 @@ from django.db import IntegrityError
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import Account
+from .models import Account, Follow
 
 TOKEN_SALT = "fishlens.accounts.session"
 
@@ -41,6 +41,7 @@ def public_account(account):
         "email": account.email,
         "username": account.username,
         "profilePicture": account.profile_picture or None,
+        "isPrivate": bool(account.is_private),  # User Story 3.2
     }
 
 
@@ -239,4 +240,214 @@ def update_picture(request):
     # AC: the new image becomes the profile picture.
     account.profile_picture = picture
     account.save(update_fields=["profile_picture"])
+    return JsonResponse({"account": public_account(account)})
+
+
+# User Stories 3.1 (Follow Users) and 3.2 (Follow Private Accounts)
+
+ANGLER_NOT_FOUND = {"errors": {"form": "That angler doesn't exist."}}
+REQUEST_NOT_FOUND = {"errors": {"form": "That follow request doesn't exist."}}
+
+# Searches need this many letters, so no one can list every user at once.
+MIN_SEARCH_LETTERS = 3
+MAX_SEARCH_RESULTS = 10
+
+
+def find_account(username):
+    return Account.objects.filter(username=username.lower()).first()
+
+
+def angler_card(account):
+    # A short summary of another user for lists. No email, and no picture, so
+    # lists stay small.
+    return {
+        "username": account.username,
+        "firstName": account.first_name,
+        "lastName": account.last_name,
+    }
+
+
+def follow_status(viewer, angler):
+    """Where viewer stands with angler: "following", "requested", or "none"."""
+    link = Follow.objects.filter(follower=viewer, following=angler).first()
+    if not link:
+        return "none"
+    return "following" if link.status == Follow.Status.ACCEPTED else "requested"
+
+
+def angler_profile(viewer, angler):
+    # What one user may see of another user's profile. The email stays on the server.
+    status = follow_status(viewer, angler)
+    is_me = viewer.pk == angler.pk
+    return {
+        **angler_card(angler),
+        "profilePicture": angler.profile_picture or None,
+        "isPrivate": bool(angler.is_private),
+        # Only accepted follows count. A request isn't a follower yet.
+        "followers": angler.follower_links.filter(status=Follow.Status.ACCEPTED).count(),
+        "following": angler.following_links.filter(status=Follow.Status.ACCEPTED).count(),
+        "followStatus": status,
+        # 3.2 AC3: only approved followers can see a private account's fishing activity.
+        "canViewActivity": is_me or not angler.is_private or status == "following",
+        "isMe": is_me,
+    }
+
+
+def waiting_requests(account):
+    # 3.2 AC2: the follow requests this account hasn't answered yet, oldest first.
+    links = Follow.objects.filter(following=account, status=Follow.Status.REQUESTED).order_by("created_at")
+    return [angler_card(link.follower) for link in links]
+
+
+@require_GET
+def search_anglers(request):
+    """User Story 3.1: find other users by username, so they can be followed."""
+    viewer = signed_in_account(request)
+    if not viewer:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    text = request.GET.get("q", "").strip().lower()
+    if len(text) < MIN_SEARCH_LETTERS:
+        return JsonResponse({"anglers": []})
+
+    # Usernames are saved in lowercase, so this finds "FishFan" too. You never find yourself.
+    matches = (
+        Account.objects.filter(username__contains=text)
+        .exclude(pk=viewer.pk)
+        .order_by("username")[:MAX_SEARCH_RESULTS]
+    )
+    return JsonResponse({"anglers": [angler_card(account) for account in matches]})
+
+
+@require_GET
+def angler(request, username):
+    """User Stories 3.1 and 3.2: another user's profile and where you stand with them."""
+    viewer = signed_in_account(request)
+    if not viewer:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    target = find_account(username)
+    if not target:
+        return JsonResponse(ANGLER_NOT_FOUND, status=404)
+    return JsonResponse({"angler": angler_profile(viewer, target)})
+
+
+@require_POST
+def follow(request, username):
+    """User Story 3.1 AC1 and User Story 3.2 AC1"""
+    # The token decides who is following, so no one can follow on someone else's behalf.
+    viewer = signed_in_account(request)
+    if not viewer:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    target = find_account(username)
+    if not target:
+        return JsonResponse(ANGLER_NOT_FOUND, status=404)
+    if target.pk == viewer.pk:
+        return JsonResponse({"errors": {"form": "You can't follow yourself."}}, status=400)
+
+    # 3.1 AC1: a public account is followed right away, with no approval.
+    # 3.2 AC1: a private account gets a follow request instead.
+    status = Follow.Status.REQUESTED if target.is_private else Follow.Status.ACCEPTED
+    # Following again changes nothing, so a double tap can't follow twice.
+    if not Follow.objects.filter(follower=viewer, following=target).exists():
+        try:
+            Follow.objects.create(follower=viewer, following=target, status=status)
+        except IntegrityError:
+            pass  # a second tap saved the same follow at the same moment
+
+    return JsonResponse({"angler": angler_profile(viewer, target)})
+
+
+@require_POST
+def unfollow(request, username):
+    """User Story 3.1 AC2. Also cancels a follow request that hasn't been answered."""
+    viewer = signed_in_account(request)
+    if not viewer:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    target = find_account(username)
+    if not target:
+        return JsonResponse(ANGLER_NOT_FOUND, status=404)
+
+    Follow.objects.filter(follower=viewer, following=target).delete()
+    return JsonResponse({"angler": angler_profile(viewer, target)})
+
+
+@require_GET
+def follow_requests(request):
+    """User Story 3.2 AC2: the follow requests waiting for the signed-in user's answer."""
+    account = signed_in_account(request)
+    if not account:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+    return JsonResponse({"requests": waiting_requests(account)})
+
+
+def waiting_request(account, username):
+    # The token's account is always the one being followed, so users can only
+    # answer requests sent to them.
+    requester = find_account(username)
+    if not requester:
+        return None
+    return Follow.objects.filter(
+        follower=requester, following=account, status=Follow.Status.REQUESTED
+    ).first()
+
+
+@require_POST
+def approve_follow_request(request, username):
+    """User Story 3.2 AC3: the requester becomes a follower."""
+    account = signed_in_account(request)
+    if not account:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    link = waiting_request(account, username)
+    if not link:
+        return JsonResponse(REQUEST_NOT_FOUND, status=404)
+
+    link.status = Follow.Status.ACCEPTED
+    link.save(update_fields=["status"])
+    return JsonResponse({"requests": waiting_requests(account)})
+
+
+@require_POST
+def decline_follow_request(request, username):
+    """User Story 3.2 AC4: the requester does not become a follower."""
+    account = signed_in_account(request)
+    if not account:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    link = waiting_request(account, username)
+    if not link:
+        return JsonResponse(REQUEST_NOT_FOUND, status=404)
+
+    link.delete()
+    return JsonResponse({"requests": waiting_requests(account)})
+
+
+@require_POST
+def update_privacy(request):
+    """User Story 3.2: make the account private, so new followers need approval."""
+    # The token decides whose account changes, so users can only change their own.
+    account = signed_in_account(request)
+    if not account:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    data = read_json(request)
+    if data is None:
+        return JsonResponse({"errors": {"form": "The request must be valid JSON."}}, status=400)
+
+    is_private = data.get("isPrivate")
+    if not isinstance(is_private, bool):
+        return JsonResponse({"errors": {"form": "isPrivate must be true or false."}}, status=400)
+
+    account.is_private = is_private
+    account.save(update_fields=["is_private"])
+
+    if not is_private:
+        # A public account needs no approval, so the waiting requests are accepted.
+        Follow.objects.filter(following=account, status=Follow.Status.REQUESTED).update(
+            status=Follow.Status.ACCEPTED
+        )
+
     return JsonResponse({"account": public_account(account)})
