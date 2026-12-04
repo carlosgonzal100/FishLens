@@ -2,7 +2,7 @@
 // sign-in (User Story 1.3) through the Django backend, which saves accounts in
 // MongoDB.
 
-import { getSessionToken } from "./session";
+import { getAccountCopy, getSessionToken, getSignedInUsername, saveAccountCopy } from "./session";
 
 // Uses the live backend unless VITE_API_URL says otherwise, for example
 // VITE_API_URL=http://localhost:8000 to test against Django on your own computer.
@@ -68,20 +68,45 @@ export async function signInToAccount(
   }
 }
 
+// Uses this account as the signed-in one and keeps a copy on the device, so
+// the profile can still be shown offline.
+function remember(account: Account): void {
+  accounts = [account];
+  saveAccountCopy(JSON.stringify(account));
+}
+
+// The account copy saved on this device, if it belongs to whoever is signed in.
+function savedAccount(): Account | null {
+  try {
+    const account = JSON.parse(getAccountCopy() ?? "null") as Account | null;
+    return account && account.username === getSignedInUsername() ? account : null;
+  } catch {
+    return null;
+  }
+}
+
 // Loads the signed-in account from the database, so the profile can show it.
+// Without internet it uses the copy saved on the device instead.
 // Returns "rejected" only when the backend says the saved token isn't valid.
 export async function loadSignedInAccount(): Promise<"loaded" | "rejected" | "unreachable"> {
   try {
     const { status, body } = await send("me/", {
       headers: { Authorization: `Bearer ${getSessionToken()}` },
     });
-    accounts = status === 200 ? [body.account] : [];
-    if (status === 200) return "loaded";
-    return status === 401 ? "rejected" : "unreachable";
+    if (status === 200) {
+      remember(body.account);
+      return "loaded";
+    }
+    if (status === 401) {
+      accounts = [];
+      return "rejected";
+    }
   } catch {
-    accounts = [];
-    return "unreachable";
+    // No internet, or the server is down: fall through to the saved copy.
   }
+  const saved = savedAccount();
+  accounts = saved ? [saved] : [];
+  return "unreachable";
 }
 
 // Saves a new first and last name for the signed-in user (User Story 2.3).
@@ -97,7 +122,7 @@ export async function updateAccountName(firstName: string, lastName: string): Pr
       body: JSON.stringify({ firstName, lastName }),
     });
     if (status !== 200) return body.errors;
-    accounts = [body.account]; // show the new name right away
+    remember(body.account); // show the new name right away
     return {};
   } catch {
     return { form: SERVER_ERROR };
@@ -117,7 +142,7 @@ export async function updateProfilePicture(picture: string): Promise<FormErrors>
       body: JSON.stringify({ picture }),
     });
     if (status !== 200) return body.errors;
-    accounts = [body.account]; // show the new picture right away
+    remember(body.account); // show the new picture right away
     return {};
   } catch {
     return { form: SERVER_ERROR };

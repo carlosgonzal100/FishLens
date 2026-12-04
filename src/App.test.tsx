@@ -1075,6 +1075,56 @@ describe("INTEGRATION TESTS: Offline mode - Fish Library", () => {
   });
 });
 
+describe("INTEGRATION TESTS: Offline mode - Profile", () => {
+  //Signs in, closes the app, and reopens it with no internet. Expects the profile to show
+  //the account copy saved on the device instead of "We couldn't load your profile".
+  it("the profile still shows with no internet", async () => {
+    const app = await signInThroughApp();
+    app.unmount();
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("no internet");
+    });
+
+    openApp();
+    await waitForDashboard();
+    await openProfile();
+
+    expect(screen.getByRole("heading", { name: "Alex Rivera" })).toBeInTheDocument();
+    expect(screen.getByText(`@${VALID_ACCOUNT.username}`)).toBeInTheDocument();
+  });
+
+  //Signs in, then signs out. Expects the account copy to be deleted from the device.
+  it("signing out deletes the saved profile from the device", async () => {
+    await signInThroughApp();
+    expect(localStorage.getItem("fish-field-guide-account")).toContain(VALID_ACCOUNT.username);
+
+    await signOut();
+
+    expect(localStorage.getItem("fish-field-guide-account")).toBeNull();
+  });
+
+  //A copy saved for a different user is never shown as this user's profile.
+  it("a saved profile for a different user is not shown", async () => {
+    const app = await signInThroughApp();
+    app.unmount();
+    localStorage.setItem(
+      "fish-field-guide-account",
+      JSON.stringify({ firstName: "Someone", lastName: "Else", email: "x@example.com", username: "someoneelse" }),
+    );
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("no internet");
+    });
+
+    openApp();
+    await waitForDashboard();
+    await user.click(screen.getByRole("button", { name: UI.profile }));
+    await user.click(screen.getByRole("menuitem", { name: UI.viewProfile }));
+
+    expect(await screen.findByText(/couldn't load your profile/i)).toBeInTheDocument();
+    expect(screen.queryByText("Someone Else")).not.toBeInTheDocument();
+  });
+});
+
 // Opens Identify a Fish from the dashboard, picks one photo, and submits it.
 async function identifyPhoto(label: RegExp = UI.takeFishPhoto) {
   await user.click(screen.getByRole("button", { name: UI.openIdentify }));

@@ -46,7 +46,8 @@ react(),
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,svg,png,json,bin}'],
+          // jpg: the fish library's pictures (public/fish/), so they show offline too.
+          globPatterns: ['**/*.{js,css,html,svg,png,jpg,json,bin}'],
           // The model's weights.bin is 2.2 MB, over the 2 MB default.
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         },
