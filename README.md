@@ -36,7 +36,7 @@ Built as a CSC 325 Software Engineering capstone project at Farmingdale State Co
 - [Feature Development](#feature-development)
 - [Secrets](#secrets)
 - [Current limitations](#current-limitations)
-- [AI Feature: Fish Assistant (User Story 6.2)](#ai-feature-fish-assistant-user-story-62)
+- [AI Feature: Fish Assistant (User Stories 6.2 and 6.3)](#ai-feature-fish-assistant-user-stories-62-and-63)
   - [Prompt](#prompt)
   - [Fallback path](#fallback-path)
   - [Evaluation suite](#evaluation-suite)
@@ -84,7 +84,7 @@ What is built so far, by user story in [spec.md](spec.md).
 | | 5.5 View fishing license requirements | Not started |
 | 6. AI | 6.1 Identify a fish using a photo | Done (Fishial.ai online, on-device model offline) |
 | | 6.2 Ask the AI assistant about fish | Done |
-| | 6.3 Ask about an identified fish | In progress |
+| | 6.3 Ask about an identified fish | Done |
 
 Dropped from the project: Epic 4 (Groups & Competitions), 5.3 (Find fish near me), and 5.6 (View
 protected species). They are still in `spec.md`, marked as dropped, so the story numbers don't change.
@@ -99,7 +99,7 @@ All three members wrote the requirements in [spec.md](spec.md).
 | Member | Work |
 |---|---|
 | Carlos Gonzalez | Sign in, register, and sign out (1.1–1.4); the Django backend and MongoDB setup; CI/CD pipeline; fish library and search (5.1, 5.2) with 41 species, pictures, and details; fish photo identification (6.1) with Fishial.ai and the offline model; AI assistant (6.2); offline mode; dashboard redesign |
-| Oguz [last name] | View profile (2.1), profile picture (2.2), edit profile (2.3), Figma prototype, follow users (3.1), follow private accounts (3.2); in progress: ask about an identified fish (6.3) |
+| Oguz [last name] | View profile (2.1), profile picture (2.2), edit profile (2.3), Figma prototype, follow users (3.1), follow private accounts (3.2), ask about an identified fish (6.3) |
 | David Rose | Authentication security screen (1.5), sensitive account information screen (1.6), delete account screen (1.7), context diagram; in progress: following timeline (3.3), compare catches (3.4) |
 
 ## Tech stack
@@ -484,7 +484,7 @@ VITE_API_URL=http://localhost:8000 pnpm dev
 | `GET /api/fish/` | Every fish in the library (5.1) |
 | `GET /api/fish/<slug>/` | One fish's details (5.1) |
 | `POST /api/fish/identify/` | Identifies the fish in a photo with Fishial.ai (6.1) |
-| `POST /api/chat/ask/` | Sends a question to the AI assistant (6.2) |
+| `POST /api/chat/ask/` | Sends a question to the AI assistant, optionally about an identified fish (6.2, 6.3) |
 
 ## Test Plan Overview
 
@@ -570,6 +570,7 @@ response and the database.
 | 5.2 Search fish | 3 | Searching shows the matching species, whatever the capital letters; a search with no matches says so |
 | 6.1 Identify a fish | 14 | An identified fish links to the fish library; when Fishial is unavailable or there's no internet, the device's model makes a guess |
 | 6.2 AI assistant | 6 | A question gets a response; an error shows when the assistant can't be reached |
+| 6.3 Ask about an identified fish | 4 | The identified fish is the fish being asked about; a bait question gets information about that species; a fish not in the library can be asked about; the dashboard chat sends no fish |
 | Offline mode | 4 | The saved fish library can be browsed with no internet; the profile still shows with no internet; signing out deletes the saved profile |
 
 **Backend** (`backend/accounts/tests.py`, `backend/chat/tests.py`, `backend/fish/tests.py`):
@@ -578,10 +579,10 @@ response and the database.
 |---|---|---|
 | Accounts (1.2, 1.3, 2.1, 2.2, 2.3) | 19 | One test per registration rule; a user can only see and change their own details |
 | Following (3.1, 3.2) | 17 | One test per acceptance criterion; a user can't follow themselves or follow twice; users can only answer requests sent to them; no email is shown |
-| AI assistant (6.2) | 11 | One test per acceptance criterion; rate limits, server errors, a bad key, lost connections, and timeouts all give the fallback message |
+| AI assistant (6.2, 6.3) | 16 | One test per acceptance criterion; rate limits, server errors, a bad key, lost connections, and timeouts all give the fallback message; a fish name that could change the instructions is refused |
 | Fish library and identification (5.1, 6.1) | 12 | Species list and details; `load_fish` adds the data file once; Fishial failures fall back |
 
-**Totals:** 76 frontend tests and 59 backend tests.
+**Totals:** 80 frontend tests and 64 backend tests.
 
 ## CI/CD Pipeline
 
@@ -593,7 +594,7 @@ It runs automatically on every push and every pull request to `main`, in five st
 | **Setup** | Checks out the code and installs Node.js 22 and pnpm |
 | **Dependencies** | Installs the project's packages with `pnpm install --frozen-lockfile` |
 | **Test** | Runs the frontend tests (`pnpm test`), then the backend tests (`python manage.py test`) against a temporary MongoDB that is deleted when the job ends. Claude and Fishial.ai are faked in these tests, so they need no API keys |
-| **Eval** | Runs the AI assistant's eval suite against the real Claude API (see [AI Feature](#ai-feature-fish-assistant-user-story-62)) and fails if the results fall below the thresholds. Runs only on pull requests, after Test passes, and only calls the API when the pull request changes AI-related files (`backend/prompts/`, `backend/chat/`, `backend/evals/`, `backend/requirements.txt`, or the workflow); otherwise it passes without cost. The results are uploaded as the `eval-results` artifact |
+| **Eval** | Runs the AI assistant's eval suite against the real Claude API (see [AI Feature](#ai-feature-fish-assistant-user-stories-62-and-63)) and fails if the results fall below the thresholds. Runs only on pull requests, after Test passes, and only calls the API when the pull request changes AI-related files (`backend/prompts/`, `backend/chat/`, `backend/evals/`, `backend/requirements.txt`, or the workflow); otherwise it passes without cost. The results are uploaded as the `eval-results` artifact |
 | **Deploy** | Downloads the Git LFS files (fish pictures, icons, and the offline model), builds the React app, and deploys it to Vercel. Runs only on pushes to `main`, after Test passes. Without the LFS download, the live site would get small placeholder files instead of the pictures and model |
 
 The backend is deployed by Vercel's GitHub integration whenever `main` changes.
@@ -632,6 +633,7 @@ teammate approves and that passes the pipeline.
 | 5.1: a picture for every fish, with credits | #68 |
 | Phone layout for sign in and register; pictures on the live site (Git LFS in the deploy) | #69 |
 | 3.1, 3.2: follow users and private accounts (frontend and backend tests) | #73, #74 |
+| 6.3: ask the AI assistant about an identified fish | #75 |
 | 5.1: features, habitat, and best bait for every fish | `feature/fish-details` |
 | Offline mode: fish pictures and profile | `feature/offline-photos-profile` |
 | 6.1: offline model checks the mirrored photo; photo tip | `feature/offline-model-tips` |
@@ -674,12 +676,17 @@ Teachable Machine, which needs more time and computing power than we had.
 Online identification uses Fishial.ai, which is more accurate but its free plan gives only 100
 credits a month. When they run out, or without internet, the app falls back to the offline model.
 
-## AI Feature: Fish Assistant (User Story 6.2)
+## AI Feature: Fish Assistant (User Stories 6.2 and 6.3)
 
 Signed-in users open the assistant with the chat button on the dashboard and ask questions about
 Long Island fish: what a species looks like, where to find it, and what bait to use. The React
 app sends the question to the Django backend (`POST /api/chat/ask/`), which calls the Claude API
 from Python. The API key stays on the server.
+
+After identifying a fish (6.1), the result has an **Ask the AI assistant about [fish]** button
+(User Story 6.3). It opens the chat about that fish, and every question is sent with the fish's
+name (`fish`). The backend adds "About the [fish]:" to the question, so a question like "Where can
+I catch it?" is about that species. The chat opened from the dashboard sends no fish.
 
 | Item | Fish Assistant |
 |---|---|
@@ -687,7 +694,7 @@ from Python. The API key stays on the server.
 | Model | Claude Sonnet 5.5, set by the `LLM_MODEL` setting (not hard-coded) |
 | Prompt | `backend/prompts/fish_chat/v2.txt`, chosen by `FISH_CHAT_PROMPT_VERSION` |
 | Code | `backend/chat/fish_chat_service.py` (all Claude API code), `backend/chat/views.py` (endpoint) |
-| Limits | Signed-in users only; questions up to 500 characters (longer ones are refused before Claude is called); answers capped at 300 tokens |
+| Limits | Signed-in users only; questions up to 500 characters (longer ones are refused before Claude is called); answers capped at 300 tokens; a fish name (6.3) must be at most 80 characters of letters, spaces, and `' . , -`, or it is refused before Claude is called |
 | Timeout / retries | 10 seconds per attempt, 2 automatic retries for temporary errors |
 | Fallback trigger | Any Anthropic API error (rate limit, server error, overload, bad key, lost connection, timeout), a cut-off answer, an empty answer, or a missing model setting |
 | Fallback behavior | Returns "Sorry, the AI assistant is unavailable right now. Please try again later." instead of an error |
@@ -763,6 +770,10 @@ output. The golden set has two injection tests, including one that uses `</quest
 the prompt (question 19), and the assistant passes both. A longer attack like the one above is not
 tested. A fix would be to strip or escape `<` and `>` in the question before sending it and to
 check answers for prompt text; this has not been done.
+
+The fish name sent with a 6.3 question is checked: only letters, spaces, and `' . , -`, up to 80
+characters, so it can't hold `</question>`, a new line, or a long sentence. The question the user
+types is still not checked.
 
 ## Fish Identification (User Story 6.1)
 
