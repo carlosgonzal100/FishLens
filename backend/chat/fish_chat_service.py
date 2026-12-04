@@ -1,10 +1,11 @@
-"""User Story 6.2 - Ask the AI Assistant About Fish.
+"""User Stories 6.2 (Ask the AI Assistant About Fish) and 6.3 (Ask About an Identified Fish).
 
 All Claude API code lives here, not in views, so the model, prompt version,
 timeout, and fallback are in one place and tests can pass in a fake client.
 """
 
 import os
+import re
 from pathlib import Path
 
 import anthropic
@@ -17,6 +18,20 @@ MAX_TOKENS = 300
 # Longer questions are refused before Claude is called, so one request can't
 # use up a large share of the API credits.
 MAX_QUESTION_CHARS = 500
+
+# User Story 6.3: the name of an identified fish, like "Striped Bass", "Black Sea
+# Bass", or "Morone saxatilis". It must start with a letter, then only letters,
+# spaces, and the marks some fish names use (' . , -). It comes from our fish
+# identification, but it's still checked: anything that reaches the prompt could
+# try to change the assistant's instructions (prompt injection), and a name can't
+# hold a tag like </question>, a new line, or a long sentence.
+MAX_FISH_NAME_CHARS = 80
+FISH_NAME = re.compile(r"[^\W\d_](?:[^\W\d_]|[ '’.,-])*")
+
+
+def valid_fish_name(name):
+    return isinstance(name, str) and len(name) <= MAX_FISH_NAME_CHARS and FISH_NAME.fullmatch(name) is not None
+
 
 # What the user sees when the AI can't give a usable answer.
 FALLBACK_ANSWER = "Sorry, the AI assistant is unavailable right now. Please try again later."
@@ -59,13 +74,20 @@ def call_llm(client, question, version):
     return answer
 
 
-def answer_question(question, client=None):
+def answer_question(question, client=None, fish=None):
     """Returns {"answer": ..., "source": ...}.
 
     source is "llm:<prompt version>" for a Claude answer, or "fallback" when
     the call fails, times out, or returns an unusable answer.
+
+    fish is the species the user identified (User Story 6.3), or None.
     """
     version = os.environ.get("FISH_CHAT_PROMPT_VERSION", "v2")
+    # 6.3 AC1: the identified fish becomes the fish the question is about, so
+    # "Where can I catch it?" means that species. A name that fails the check is
+    # left out (the view refuses those before they get here).
+    if fish and valid_fish_name(fish):
+        question = f"About the {fish}: {question}"
     try:
         client = client or make_client()
         answer = call_llm(client, question, version)

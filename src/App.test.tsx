@@ -108,6 +108,7 @@ const UI = {
   identifyUnavailable: /isn't available/i,
   offlineGuess: /offline guess/i,
   canBeWrong: /can be wrong/i,
+  askAboutFish: /ask the ai assistant about/i,
   findAnglers: /find anglers/i,
   searchAnglers: /search by username/i,
   search: /^search$/i,
@@ -144,6 +145,8 @@ let serverFollows: ServerFollow[] = [];
 // The questions the fake AI assistant received, and its answer to each one.
 // Claude itself is never called: backend/chat/tests.py and the eval suite test that part.
 let chatQuestions: string[] = [];
+// The identified fish sent with each question (User Story 6.3), or undefined.
+let chatFish: (string | undefined)[] = [];
 let chatAnswer = (question: string) => `Fake answer to: ${question}`;
 
 // The species in the fake fish database (User Story 5.1). One has every detail
@@ -213,8 +216,9 @@ async function fakeBackend(url: string, options: RequestInit) {
     const header = (options.headers as Record<string, string>).Authorization;
     const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
     if (!account) return reply(401, { errors: { form: "Please sign in again." } });
-    const { question } = JSON.parse(String(options.body));
+    const { question, fish } = JSON.parse(String(options.body));
     chatQuestions.push(question);
+    chatFish.push(fish);
     return reply(200, { answer: chatAnswer(question), source: "llm:v2" });
   }
 
@@ -358,6 +362,7 @@ beforeEach(() => {
   serverAccounts = []; // and no accounts
   serverFollows = []; // and no one following anyone
   chatQuestions = [];
+  chatFish = [];
   chatAnswer = (question) => `Fake answer to: ${question}`;
   identifyPhotos = [];
   offlineGuess = async () => ({ slug: "striped-bass", confidence: 0.95 });
@@ -1248,7 +1253,7 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     const result = await screen.findByRole("status");
     expect(within(result).getByRole("heading", { name: "Esox lucius" })).toBeInTheDocument();
     expect(within(result).getByText(UI.notInLibrary)).toBeInTheDocument();
-    expect(within(result).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(result).queryByRole("button", { name: UI.seeInLibrary })).not.toBeInTheDocument();
   });
 
   //The (fake) AI identifies a species that isn't in the fish database, and sends its
@@ -1310,7 +1315,7 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     const result = await screen.findByRole("status");
     expect(result).toHaveTextContent(UI.offlineGuess);
     expect(within(result).getByRole("heading", { name: "Black Sea Bass" })).toBeInTheDocument();
-    expect(within(result).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(result).queryByRole("button", { name: UI.seeInLibrary })).not.toBeInTheDocument();
   });
 
   //Opens the app. Expects the device's model to start downloading right away, so it's
@@ -1573,5 +1578,71 @@ describe("INTEGRATION TESTS: User Story 3.2 - Follow Private Accounts", () => {
 
     await waitFor(() => expect(privateSwitch).toBeChecked());
     expect(serverAccounts[0].isPrivate).toBe(true);
+  });
+});
+
+// From an identification result: opens the AI assistant about that fish (User Story 6.3).
+async function askAboutIdentifiedFish(fish: string) {
+  const result = await screen.findByRole("status");
+  await user.click(within(result).getByRole("button", { name: UI.askAboutFish }));
+  await screen.findByRole("heading", { name: `Ask about the ${fish}` });
+}
+
+describe("INTEGRATION TESTS: User Story 6.3 - Ask About an Identified Fish", () => {
+  //The (fake) AI identifies a striped bass. The user asks the assistant about it and types
+  //"Where can I catch it?". Expects the chat to be about the striped bass, and the question
+  //to be sent with that species.
+  //Supports User Story 6.3 AC1
+  it("AC1: the assistant uses the identified species as the fish being asked about", async () => {
+    await signInThroughApp();
+    await identifyPhoto();
+
+    await askAboutIdentifiedFish("Striped Bass");
+    expect(screen.getByText(/asking about/i, MESSAGE)).toHaveTextContent("Asking about: Striped Bass");
+    await ask("Where can I catch it?");
+
+    expect(await screen.findByText("Fake answer to: Where can I catch it?")).toBeInTheDocument();
+    expect(chatQuestions).toEqual(["Where can I catch it?"]);
+    expect(chatFish).toEqual(["Striped Bass"]);
+  });
+
+  //Asks the assistant what bait to use for the identified striped bass. Expects its answer
+  //about that species to be shown.
+  //Supports User Story 6.3 AC2
+  it("AC2: a bait question gets information about the identified species", async () => {
+    await signInThroughApp();
+    await identifyPhoto();
+    await askAboutIdentifiedFish("Striped Bass");
+    chatAnswer = () => "Striped bass bite well on clams, bunker, and eels.";
+
+    await ask("What bait should I use?");
+
+    expect(await screen.findByText(/clams, bunker, and eels/i)).toBeInTheDocument();
+    expect(chatFish).toEqual(["Striped Bass"]);
+  });
+
+  //A species that isn't in the fish library can still be asked about, by the name shown.
+  it("a species not in the fish library can be asked about too", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: true, scientificName: "Esox lucius", commonName: "Northern pike", accuracy: 0.97, fish: null, source: "fishial" };
+    await identifyPhoto();
+
+    await askAboutIdentifiedFish("Northern pike");
+    await ask("Is it good to eat?");
+
+    await screen.findByText("Fake answer to: Is it good to eat?");
+    expect(chatFish).toEqual(["Northern pike"]);
+  });
+
+  //The chat opened from the dashboard isn't about any one fish.
+  it("the chat from the dashboard sends no fish", async () => {
+    await signInThroughApp();
+    await openChat();
+
+    await ask("What bait should I use for porgy?");
+
+    await screen.findByText("Fake answer to: What bait should I use for porgy?");
+    expect(chatFish).toEqual([undefined]);
+    expect(screen.queryByText(/asking about/i, MESSAGE)).not.toBeInTheDocument();
   });
 });
