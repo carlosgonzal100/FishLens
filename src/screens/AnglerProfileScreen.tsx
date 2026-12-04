@@ -9,8 +9,8 @@ import {
 } from "../social/anglers";
 import "./SocialScreens.css";
 
-// User Story 3.1 (Follow Users): another angler's profile, with a button to
-// follow or unfollow them.
+// User Stories 3.1 (Follow Users) and 3.2 (Follow Private Accounts): another
+// angler's profile, with a button to follow, unfollow, or cancel a follow request.
 export default function AnglerProfileScreen({ username, onBack }: { username: string; onBack: () => void }) {
   const [angler, setAngler] = useState<AnglerProfile | null>(null);
   const [error, setError] = useState("");
@@ -73,6 +73,7 @@ export default function AnglerProfileScreen({ username, onBack }: { username: st
               {angler.firstName} {angler.lastName}
             </h1>
             <p className="profile-username">@{angler.username}</p>
+            {angler.isPrivate && <span className="social-private-tag">Private account</span>}
           </div>
         </header>
 
@@ -88,15 +89,31 @@ export default function AnglerProfileScreen({ username, onBack }: { username: st
         </div>
 
         {!angler.isMe && angler.followStatus === "none" && (
-          // US 3.1 AC1
+          // US 3.1 AC1 (public) and US 3.2 AC1 (private)
           <button
             className="button button-primary"
             type="button"
             disabled={busy}
             onClick={() => void change(followAngler)}
           >
-            Follow
+            {angler.isPrivate ? "Request to follow" : "Follow"}
           </button>
+        )}
+
+        {angler.followStatus === "requested" && (
+          <>
+            <p className="form-message form-success" role="status">
+              Follow request sent. @{angler.username} needs to approve it.
+            </p>
+            <button
+              className="button button-secondary"
+              type="button"
+              disabled={busy}
+              onClick={() => void change(unfollowAngler)}
+            >
+              Cancel request
+            </button>
+          </>
         )}
 
         {angler.followStatus === "following" && (
@@ -113,12 +130,19 @@ export default function AnglerProfileScreen({ username, onBack }: { username: st
 
         {errorMessage}
 
-        {/* Catches aren't saved on the server yet, so there's nothing to list here
-            until the following timeline (User Story 3.3). */}
-        <section className="social-activity" aria-labelledby="angler-activity-title">
-          <h2 id="angler-activity-title">Fishing activity</h2>
-          <p className="profile-empty">@{angler.username} hasn't shared any catches yet.</p>
-        </section>
+        {angler.canViewActivity ? (
+          // US 3.2 AC3: followers of a private account can see its fishing activity.
+          // Catches aren't saved on the server yet, so there's nothing to list here
+          // until the following timeline (User Story 3.3).
+          <section className="social-activity" aria-labelledby="angler-activity-title">
+            <h2 id="angler-activity-title">Fishing activity</h2>
+            <p className="profile-empty">@{angler.username} hasn't shared any catches yet.</p>
+          </section>
+        ) : (
+          <p className="profile-empty">
+            This account is private. Only approved followers can see @{angler.username}'s catches.
+          </p>
+        )}
       </section>
     </main>
   );

@@ -125,7 +125,7 @@ export default function DashboardScreen({
               <span className="dashboard-action-text">Get bait and location tips</span>
             </button>
 
-            {/* User Story 3.1: find and follow other anglers */}
+            {/* User Stories 3.1 and 3.2: find and follow other anglers */}
             <button className="dashboard-action" type="button" onClick={onFindAnglers}>
               <span className="dashboard-action-icon">
                 <svg aria-hidden="true" viewBox="0 0 24 24">

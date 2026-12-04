@@ -13,6 +13,8 @@ SIGN_IN_URL = "/api/accounts/sign-in/"
 ME_URL = "/api/accounts/me/"
 NAME_URL = "/api/accounts/me/name/"
 PICTURE_URL = "/api/accounts/me/picture/"
+PRIVACY_URL = "/api/accounts/me/privacy/"
+REQUESTS_URL = "/api/accounts/me/follow-requests/"
 SEARCH_URL = "/api/accounts/anglers/"
 
 VALID_ACCOUNT = {
@@ -315,9 +317,12 @@ class FollowTestCase(AccountsTestCase):
     def search(self, token, text):
         return self.client.get(SEARCH_URL, {"q": text}, headers={"Authorization": f"Bearer {token}"})
 
+    def make_private(self, token):
+        return self.post_as(token, PRIVACY_URL, {"isPrivate": True})
+
     def follows(self):
-        # Every follow in the database, as (follower, following).
-        return [(link.follower.username, link.following.username) for link in Follow.objects.all()]
+        # Every follow in the database, as (follower, following, status).
+        return [(link.follower.username, link.following.username, link.status) for link in Follow.objects.all()]
 
 
 class FollowUsersTests(FollowTestCase):
@@ -330,7 +335,7 @@ class FollowUsersTests(FollowTestCase):
         angler = response.json()["angler"]
         self.assertEqual(angler["followStatus"], "following")
         self.assertEqual(angler["followers"], 1)
-        self.assertEqual(self.follows(), [("fishfan2024", "otherangler")])
+        self.assertEqual(self.follows(), [("fishfan2024", "otherangler", "accepted")])
 
     def test_ac2_unfollowing_stops_following(self):
         self.post_as(self.alex, angler_url("otherangler", "follow"))
@@ -345,7 +350,7 @@ class FollowUsersTests(FollowTestCase):
     def test_following_twice_saves_one_follow(self):
         self.post_as(self.alex, angler_url("otherangler", "follow"))
         self.post_as(self.alex, angler_url("otherangler", "follow"))
-        self.assertEqual(self.follows(), [("fishfan2024", "otherangler")])
+        self.assertEqual(self.follows(), [("fishfan2024", "otherangler", "accepted")])
 
     def test_a_user_cannot_follow_themselves(self):
         response = self.post_as(self.alex, angler_url("fishfan2024", "follow"))
@@ -387,3 +392,92 @@ class FollowUsersTests(FollowTestCase):
         for text in ["", "fi", "  f  "]:
             with self.subTest(text=text):
                 self.assertEqual(self.search(self.jordan, text).json()["anglers"], [])
+
+
+class FollowPrivateAccountsTests(FollowTestCase):
+    """User Story 3.2 - Follow Private Accounts"""
+
+    def setUp(self):
+        super().setUp()
+        self.make_private(self.jordan)
+
+    def test_ac1_following_a_private_account_sends_a_request(self):
+        response = self.post_as(self.alex, angler_url("otherangler", "follow"))
+
+        angler = response.json()["angler"]
+        self.assertEqual(angler["followStatus"], "requested")
+        self.assertEqual(angler["followers"], 0)
+        self.assertFalse(angler["canViewActivity"])
+        self.assertEqual(self.follows(), [("fishfan2024", "otherangler", "requested")])
+
+    def test_ac2_the_private_account_sees_the_request(self):
+        self.post_as(self.alex, angler_url("otherangler", "follow"))
+
+        response = self.get_as(self.jordan, REQUESTS_URL)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["requests"],
+            [{"username": "fishfan2024", "firstName": "Alex", "lastName": "Rivera"}],
+        )
+
+    def test_ac3_an_approved_requester_becomes_a_follower_and_sees_the_activity(self):
+        self.post_as(self.alex, angler_url("otherangler", "follow"))
+
+        response = self.post_as(self.jordan, REQUESTS_URL + "fishfan2024/approve/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["requests"], [])
+        self.assertEqual(self.follows(), [("fishfan2024", "otherangler", "accepted")])
+        jordan = self.get_as(self.alex, angler_url("otherangler")).json()["angler"]
+        self.assertEqual(jordan["followStatus"], "following")
+        self.assertEqual(jordan["followers"], 1)
+        self.assertTrue(jordan["canViewActivity"])
+
+    def test_ac4_a_declined_requester_does_not_become_a_follower(self):
+        self.post_as(self.alex, angler_url("otherangler", "follow"))
+
+        response = self.post_as(self.jordan, REQUESTS_URL + "fishfan2024/decline/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["requests"], [])
+        self.assertEqual(self.follows(), [])
+        jordan = self.get_as(self.alex, angler_url("otherangler")).json()["angler"]
+        self.assertEqual(jordan["followStatus"], "none")
+        self.assertFalse(jordan["canViewActivity"])
+
+    def test_users_can_only_answer_requests_sent_to_them(self):
+        self.post_as(self.alex, angler_url("otherangler", "follow"))
+
+        # Alex tries to approve his own request to Jordan.
+        self.assertEqual(self.post_as(self.alex, REQUESTS_URL + "fishfan2024/approve/").status_code, 404)
+        self.assertEqual(self.post_as(self.alex, REQUESTS_URL + "otherangler/approve/").status_code, 404)
+        for bad_token in ["", "otherangler", f"{self.jordan}x"]:
+            with self.subTest(token=bad_token):
+                self.assertEqual(self.post_as(bad_token, REQUESTS_URL + "fishfan2024/approve/").status_code, 401)
+                self.assertEqual(self.get_as(bad_token, REQUESTS_URL).status_code, 401)
+        self.assertEqual(self.follows(), [("fishfan2024", "otherangler", "requested")])
+
+    def test_unfollowing_cancels_a_request(self):
+        self.post_as(self.alex, angler_url("otherangler", "follow"))
+        self.post_as(self.alex, angler_url("otherangler", "unfollow"))
+        self.assertEqual(self.follows(), [])
+
+    def test_the_privacy_setting_is_saved_and_must_be_true_or_false(self):
+        self.assertTrue(Account.objects.get(username="otherangler").is_private)
+        self.assertFalse(Account.objects.get(username="fishfan2024").is_private)
+        me = self.get_as(self.jordan, ME_URL).json()["account"]
+        self.assertTrue(me["isPrivate"])
+
+        for value in ["yes", 1, None]:
+            with self.subTest(value=value):
+                self.assertEqual(self.post_as(self.alex, PRIVACY_URL, {"isPrivate": value}).status_code, 400)
+        self.assertFalse(Account.objects.get(username="fishfan2024").is_private)
+        self.assertEqual(self.post_as("", PRIVACY_URL, {"isPrivate": True}).status_code, 401)
+
+    def test_going_public_accepts_the_waiting_requests(self):
+        self.post_as(self.alex, angler_url("otherangler", "follow"))
+
+        self.post_as(self.jordan, PRIVACY_URL, {"isPrivate": False})
+
+        self.assertEqual(self.follows(), [("fishfan2024", "otherangler", "accepted")])

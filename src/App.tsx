@@ -53,7 +53,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("splash");
   // User Story 6.1: the identified fish the library opens to, if any.
   const [libraryFish, setLibraryFish] = useState<string | undefined>();
-  // User Story 3.1: the username of the angler whose profile is open.
+  // User Stories 3.1 and 3.2: the username of the angler whose profile is open.
   const [anglerUsername, setAnglerUsername] = useState("");
 
   // User Story 6.1 offline fallback: download the fish model while there's
@@ -167,7 +167,7 @@ export default function App() {
       );
 
     case "angler-profile":
-      // User Story 3.1: follow or unfollow another angler
+      // User Stories 3.1 and 3.2: follow, unfollow, or request to follow
       return (
         <AnglerProfileScreen
           key={anglerUsername}

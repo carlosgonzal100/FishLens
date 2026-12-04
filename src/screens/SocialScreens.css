@@ -1,4 +1,4 @@
-/* User Story 3.1 — Find anglers and angler profiles.
+/* User Stories 3.1 and 3.2 — Find anglers, angler profiles, and follow requests.
    Cards, avatars, stats, and buttons reuse the profile styles in ProfileScreen.css. */
 
 .social-title {
@@ -85,7 +85,64 @@
   font-size: 0.875rem;
 }
 
-.social-activity h2 {
+.social-private-tag {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #e6edf0;
+  color: #5b6770;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.social-activity h2,
+.social-section h2 {
   margin: 0 0 10px;
   font-size: 1.1rem;
+}
+
+.social-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid #d5dee3;
+  border-radius: 16px;
+}
+
+.social-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.social-switch input {
+  width: 20px;
+  height: 20px;
+  accent-color: #1c7c8c;
+}
+
+.social-hint {
+  margin: 0 0 8px;
+  color: #5b6770;
+  font-size: 0.875rem;
+}
+
+.social-request {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid #d5dee3;
+  border-radius: 14px;
+}
+
+.social-request-actions {
+  display: flex;
+  gap: 8px;
 }
