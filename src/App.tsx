@@ -55,6 +55,8 @@ export default function App() {
   const [libraryFish, setLibraryFish] = useState<string | undefined>();
   // User Stories 3.1 and 3.2: the username of the angler whose profile is open.
   const [anglerUsername, setAnglerUsername] = useState("");
+  // User Story 6.3: the identified fish the AI assistant is asked about, if any.
+  const [chatFish, setChatFish] = useState<string | undefined>();
 
   // User Story 6.1 offline fallback: download the fish model while there's
   // internet, so it can still identify fish if the connection drops later.
@@ -128,7 +130,10 @@ export default function App() {
             endSession();
             setScreen("sign-in");
           }}
-          onOpenChat={() => setScreen("chat")}
+          onOpenChat={() => {
+            setChatFish(undefined); // the chat from the dashboard isn't about one fish
+            setScreen("chat");
+          }}
           onOpenLibrary={() => {
             setLibraryFish(undefined);
             setScreen("fish-library");
@@ -150,6 +155,11 @@ export default function App() {
           onOpenFish={(slug) => {
             setLibraryFish(slug);
             setScreen("fish-library");
+          }}
+          onAskAbout={(fish) => {
+            // User Story 6.3: ask the AI assistant about the identified fish
+            setChatFish(fish);
+            setScreen("chat");
           }}
         />
       );
@@ -177,8 +187,8 @@ export default function App() {
       );
 
     case "chat":
-      // User Story 6.2: the AI assistant
-      return <ChatScreen onBack={() => setScreen("dashboard")} />;
+      // User Story 6.2: the AI assistant, and 6.3: about an identified fish
+      return <ChatScreen key={chatFish ?? ""} fish={chatFish} onBack={() => setScreen("dashboard")} />;
 
     case "profile":
       return (
