@@ -482,6 +482,34 @@ database from fishbase.org under Attribution-NonCommercial 4.0 https://creativec
 
 https://fishbase.org/country/CountryChecklist.php?what=list&trpp=50&c_code=840&csub_code=US-NY&cpresence=present&vhabitat=all2&ext_CL=on&ext_pic=on
 
+Fish library details (features and habitat) for the 23 Long Island fish added later were written from each species' FishBase summary page (Froese, R. and D. Pauly, editors, FishBase, www.fishbase.se, CC BY-NC 4.0). These details come from NOAA Fisheries (public domain) instead:
+
+- Atlantic sturgeon (features and habitat): https://www.fisheries.noaa.gov/species/atlantic-sturgeon
+- Monkfish (appearance; size and lifespan are from FishBase): https://www.fisheries.noaa.gov/species/monkfish
+- Yellowtail flounder (features): https://www.fisheries.noaa.gov/species/yellowtail-flounder
+
+NOAA has no page for these two, so their features come from:
+
+- Red drum: Chesapeake Bay Program Field Guide, https://www.chesapeakebay.net/discover/field-guide/entry/red-drum
+- Northern kingfish: Florida Fish and Wildlife Conservation Commission (FWC), https://myfwc.com/wildlifehabitats/profiles/saltwater/drums/northern-kingfish
+
+Best bait and lures. No single source covers every fish, so each one uses the source below. Fish with no reliable bait information are left blank, and the app hides blank sections.
+
+- Striped bass, bluefish, fluke, porgy, brook trout, walleye: New York Sea Grant, *New York Sportfishing Guide* (2005), https://www.seagrant.sunysb.edu/nysportfishing/pubs/SportfishingGuide.pdf
+- Weakfish: New York Sea Grant fish profile, https://www.seagrant.sunysb.edu/marinefish/pdfs/Weakfish.pdf
+- Winter flounder: New York Sea Grant fish profile, https://www.seagrant.sunysb.edu/marinefish/pdfs/WinterFlounder.pdf
+- Atlantic sturgeon, alewife, blueback herring, American shad (marked as protected, no bait): NY DEC Recreational Saltwater Fishing Regulations, https://dec.ny.gov/things-to-do/saltwater-fishing/recreational-fishing-regulations
+- Common carp: NY DEC, Let's Go Carp Fishing, https://dec.ny.gov/things-to-do/freshwater-fishing/learn-to-fish/tips-skills/carp-fishing
+- Rainbow trout: NY DEC, Stream Trout Fishing, https://dec.ny.gov/things-to-do/freshwater-fishing/learn-to-fish/tips-skills/stream-trout
+- Cobia: Florida FWC, https://myfwc.com/wildlifehabitats/profiles/saltwater/cobia
+- King mackerel: Florida FWC, https://myfwc.com/wildlifehabitats/profiles/saltwater/mackerel/king-mackerel
+- Spanish mackerel: Florida FWC, https://myfwc.com/wildlifehabitats/profiles/saltwater/mackerel/spanish-mackerel
+- Red drum: Florida FWC, https://myfwc.com/wildlifehabitats/profiles/saltwater/drums/red-drum
+- Northern kingfish: New Jersey Division of Fish & Wildlife, https://nj.gov/dep/fgw/artkingfish.htm
+- Haddock: Massachusetts Division of Marine Fisheries, Haddock Recreational Fishing Guide, https://www.mass.gov/guides/haddock-recreational-fishing-guide
+- Pollock: Maine Sea Grant, Maine Seafood Guide, https://seagrant.umaine.edu/maine-seafood-guide/pollock/
+- Hickory shad: North Carolina Wildlife Resources Commission, https://www.ncwildlife.gov/species/hickory-shad
+
 New York State Fishing Regulations:
 
 https://dec.ny.gov/things-to-do/freshwater-fishing/regulations
