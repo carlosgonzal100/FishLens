@@ -2,60 +2,174 @@
 
 A field guide app for New York anglers. FishLens helps users identify fish, look up
 species information and state fishing regulations, log their catches, and connect
-with other anglers through following, groups, and competitions.
+with other anglers by following them.
 
 Built as a CSC 325 Software Engineering capstone project at Farmingdale State College.
 
 **Live demo:** https://fish-lens-ruddy.vercel.app
+
+**Demo video:** [link to be added]
+
+## Contents
+
+- [Requirements](#requirements)
+- [Feature Status](#feature-status)
+- [Team](#team)
+- [Tech stack](#tech-stack)
+- [Architecture](#architecture)
+- [UML Diagrams](#uml-diagrams)
+  - [Class diagram](#class-diagram)
+  - [Sequence diagram: sign in (User Story 1.3)](#sequence-diagram-sign-in-user-story-13)
+  - [Sequence diagram: identify a fish (User Story 6.1)](#sequence-diagram-identify-a-fish-user-story-61)
+- [Database Design](#database-design)
+- [Prototype Link](#prototype-link)
+- [Getting started](#getting-started)
+  - [Running the backend on your own computer](#running-the-backend-on-your-own-computer)
+- [Project structure](#project-structure)
+- [Test Plan Overview](#test-plan-overview)
+  - [Testing Tools](#testing-tools)
+  - [Running the tests](#running-the-tests)
+  - [1. Unit Testing](#1-unit-testing)
+  - [2. Integration Testing](#2-integration-testing)
+- [CI/CD Pipeline](#cicd-pipeline)
+- [Branch Protection](#branch-protection)
+- [Feature Development](#feature-development)
+- [Secrets](#secrets)
+- [Current limitations](#current-limitations)
+- [AI Feature: Fish Assistant (User Story 6.2)](#ai-feature-fish-assistant-user-story-62)
+  - [Prompt](#prompt)
+  - [Fallback path](#fallback-path)
+  - [Evaluation suite](#evaluation-suite)
+  - [Prompt-injection risk (known, not fixed)](#prompt-injection-risk-known-not-fixed)
+- [Fish Identification (User Story 6.1)](#fish-identification-user-story-61)
+- [Offline mode](#offline-mode)
+- [Attribution & Sources](#attribution--sources)
+  - [Fish list](#fish-list)
+  - [Fish details (features and habitat)](#fish-details-features-and-habitat)
+  - [Best bait and lures](#best-bait-and-lures)
+  - [Fish pictures](#fish-pictures)
+  - [Offline model training photos](#offline-model-training-photos)
+  - [AI assistant golden set](#ai-assistant-golden-set)
+  - [Services and tools](#services-and-tools)
+  - [Libraries, fonts, and tools](#libraries-fonts-and-tools)
+- [Context Diagram](#context-diagram)
 
 ## Requirements
 
 See [spec.md](spec.md) for the full requirements, organized into six epics with
 user stories and acceptance criteria. Work is tracked in the repo's Issues tab.
 
+## Feature Status
+
+What is built so far, by user story in [spec.md](spec.md).
+
+| Epic | User story | Status |
+|---|---|---|
+| 1. Accounts & Security | 1.1 Access the starter screen | Done |
+| | 1.2 Register an account | Done |
+| | 1.3 Sign in | Done |
+| | 1.4 Sign out | Done |
+| | 1.5 Manage authentication security | Screen only (not saved yet) |
+| | 1.6 Manage sensitive account information | Screen only (not saved yet) |
+| | 1.7 Delete account | Screen only (the account is not deleted yet) |
+| 2. Profile | 2.1 View profile | Done |
+| | 2.2 Manage profile picture | Done |
+| | 2.3 Edit profile information | Done |
+| 3. Social | 3.1 Follow users | Done |
+| | 3.2 Follow private accounts | Done (catches appear once 3.3 saves them on the server) |
+| | 3.3–3.4 Following timeline, compare catches | In progress |
+| 5. NY Fish Info & Regulations | 5.1 Browse fish species | Done (41 Long Island species) |
+| | 5.2 Search for fish species | Done |
+| | 5.4 View catch regulations and limits | Not started |
+| | 5.5 View fishing license requirements | Not started |
+| 6. AI | 6.1 Identify a fish using a photo | Done (Fishial.ai online, on-device model offline) |
+| | 6.2 Ask the AI assistant about fish | Done |
+| | 6.3 Ask about an identified fish | In progress |
+
+Dropped from the project: Epic 4 (Groups & Competitions), 5.3 (Find fish near me), and 5.6 (View
+protected species). They are still in `spec.md`, marked as dropped, so the story numbers don't change.
+
+Also built: offline mode (the app, fish library, pictures, and profile work without internet;
+see [Offline mode](#offline-mode)) and the CI/CD pipeline.
+
+## Team
+
+All three members wrote the requirements in [spec.md](spec.md).
+
+| Member | Work |
+|---|---|
+| Carlos Gonzalez | Sign in, register, and sign out (1.1–1.4); the Django backend and MongoDB setup; CI/CD pipeline; fish library and search (5.1, 5.2) with 41 species, pictures, and details; fish photo identification (6.1) with Fishial.ai and the offline model; AI assistant (6.2); offline mode; dashboard redesign |
+| Oguz [last name] | View profile (2.1), profile picture (2.2), edit profile (2.3), Figma prototype, follow users (3.1), follow private accounts (3.2); in progress: ask about an identified fish (6.3) |
+| David Rose | Authentication security screen (1.5), sensitive account information screen (1.6), delete account screen (1.7), context diagram; in progress: following timeline (3.3), compare catches (3.4) |
+
 ## Tech stack
 
-- React + TypeScript
+**Frontend**
+- React 19 + TypeScript
 - Vite (development server and build tool)
-- Django + django-mongodb-backend (backend API)
+- Tailwind CSS and plain CSS files (styling)
+- vite-plugin-pwa (makes the app installable and lets it open offline)
+- TensorFlow.js (runs the offline fish identification model in the browser)
+
+**Backend**
+- Django 6.1 + django-mongodb-backend (backend API)
 - MongoDB Atlas (database)
-- Deployed on Vercel (the React app and the backend are separate Vercel projects)
+- Anthropic Python SDK (AI assistant, Claude API)
+- httpx2 (calls the Fishial.ai API)
+
+**Outside services**
+- Fishial.ai (fish photo identification)
+- Anthropic Claude API (AI assistant)
+
+**Testing and tools**
+- Vitest, React Testing Library, user-event, jest-dom, jsdom (frontend tests)
+- Django test runner (backend tests)
+- pnpm (package manager), Git LFS (pictures and the model file)
+- GitHub Actions (CI/CD pipeline)
+- Vercel (hosting: the React app and the backend are separate Vercel projects)
+- Teachable Machine (trained the offline model)
 
 ## Architecture
 
 FishLens uses a **client/server architecture**.
 
-- **Client:** a React + TypeScript single-page app that runs on the user's phone or browser.
-  It displays the screens and uses device features (camera, location).
-- **Server:** a backend API that stores shared data, enforces security and privacy rules,
-  and connects to outside services.
+- **Client:** a React + TypeScript web app that runs in the browser on a phone or computer and
+  can be installed. It displays the screens, uses the device camera, and runs the offline fish
+  identification model.
+- **Server:** a Django API that stores shared data, enforces security rules (for example, users
+  can only see and change their own account), and calls the outside services, so their API keys
+  never reach the app.
 
 **Why client/server:** Many features in `spec.md` need data shared between users or kept
-secure, such as accounts on any device (Epic 1), following other users (Epic 3), group
-competitions (Epic 4), a shared NY fish database (Epic 5), and AI services that require
-secret API keys (Epic 6).
+secure, such as accounts on any device (Epic 1), following other users (Epic 3), a shared fish
+database (Epic 5), and AI services that require secret API keys (Epic 6).
 
 ```mermaid
 flowchart LR
-    C["Client<br/>React app"] <--> S["Server API"]
-    S <--> DB[("Database")]
-    S --> AI["AI service<br/>(Epic 6)"]
-    S --> E["Email service<br/>(Epic 1)"]
-    NY["NY fish & regulation data"] -.-> DB
+    C["Client<br/>React app<br/>(offline model)"] <--> S["Server<br/>Django API"]
+    S <--> DB[("MongoDB Atlas")]
+    S --> F["Fishial.ai<br/>(fish identification)"]
+    S --> AI["Claude API<br/>(AI assistant)"]
+    D["fish_species.json"] -. "load_fish" .-> DB
 ```
 
-| Server part | Handles | Epic |
-|---|---|---|
-| Accounts & Security | Sign in, registration, verification, trust levels | 1 |
-| Profiles & Catches | Profiles, pictures, catch history | 2 |
-| Social | Following, private accounts, timeline | 3 |
-| Groups & Competitions | Group membership, competitions | 4 |
-| Fish Info & Regulations | Species, regulations, licenses, protected species | 5 |
-| AI Gateway | Fish identification and AI assistant | 6 |
+| Server part | Handles | Epic | Status |
+|---|---|---|---|
+| Accounts & Security | Registration, sign in | 1 | Built |
+| | Authentication security, sensitive information, delete account | 1 | Screens only, not on the server yet |
+| Profiles | Profile, profile picture, name changes | 2 | Built (catches are still saved in the browser) |
+| Social | Following, private accounts, follow requests | 3 | Built |
+| | Following timeline, compare catches | 3 | In progress |
+| Fish Info & Regulations | Fish species | 5 | Built |
+| | Catch regulations, license requirements | 5 | Not started |
+| AI | Fish identification (Fishial.ai) and the AI assistant (Claude) | 6 | Built |
 
-**Current status:** Accounts are stored in MongoDB Atlas through a Django backend hosted on
-Vercel. The browser's `localStorage` only keeps the signed-in session and the user's catches.
-The server will replace the catch storage as later epics are built.
+**Current status:** Accounts and the fish library are stored in MongoDB Atlas through a Django
+backend hosted on Vercel. Fish photo identification goes through the backend to Fishial.ai, and
+the AI assistant through the backend to the Claude API. The browser's `localStorage` keeps the
+signed-in session, the user's catches, and copies of the fish library and the user's profile for
+offline use (see [Offline mode](#offline-mode)). The server will replace the catch storage as
+later epics are built.
 
 
 ## UML Diagrams
@@ -78,6 +192,20 @@ classDiagram
         +String username
         +String password
         +String profile_picture
+        +Boolean is_private
+    }
+
+    class Follow {
+        +Account follower
+        +Account following
+        +Status status
+        +DateTime created_at
+    }
+
+    class Status {
+        <<enumeration>>
+        REQUESTED
+        ACCEPTED
     }
 
     class FishSpecies {
@@ -88,6 +216,8 @@ classDiagram
         +String features
         +String habitat
         +String best_bait
+        +String picture
+        +List more_pictures
     }
 
     class Water {
@@ -117,6 +247,9 @@ classDiagram
     }
 
     Account "1" --> "0..*" Catch : records
+    Account "1" --> "0..*" Follow : follows
+    Account "1" --> "0..*" Follow : is followed by
+    Follow --> Status
     FishSpecies --> Water
     FishAPI ..> FishSpecies : reads
     FishAPI ..> IdentifyService : sends photos to
@@ -183,6 +316,14 @@ erDiagram
         string username UK
         string password "salted hash"
         string profile_picture
+        boolean is_private
+    }
+    FOLLOWS {
+        ObjectId _id PK
+        ObjectId follower_id FK
+        ObjectId following_id FK
+        string status "requested or accepted"
+        date created_at
     }
     FISH_SPECIES {
         ObjectId _id PK
@@ -193,6 +334,8 @@ erDiagram
         string features
         string habitat
         string best_bait
+        string picture "file in public/fish/"
+        array more_pictures
     }
     CATCHES_IN_BROWSER {
         string species
@@ -201,12 +344,19 @@ erDiagram
         string caughtAt
     }
     ACCOUNTS ||--o{ CATCHES_IN_BROWSER : records
+    ACCOUNTS ||--o{ FOLLOWS : follows
+    ACCOUNTS ||--o{ FOLLOWS : "is followed by"
 ```
 
 | Collection | What it holds | Key rules |
 |---|---|---|
-| `accounts` | One registered user | Email and username are unique; the password is saved as a salted hash, never as text |
-| `fish_species` | One Long Island species (20 so far) | `slug` (e.g. `striped-bass`) and `common_name` are unique; `scientific_name` links a Fishial result to its page |
+| `accounts` | One registered user | Email and username are unique; the password is saved as a salted hash, never as text; `is_private` means new followers need approval |
+| `follows` | One user following (or asking to follow) another | Someone can follow the same account only once; a follow of a private account starts as `requested` until its owner approves it |
+| `fish_species` | One Long Island species (41) | `slug` (e.g. `striped-bass`) and `common_name` are unique; `scientific_name` links a Fishial result to its page |
+
+The fish data lives in `backend/fish/data/fish_species.json` and is loaded into the database with
+`python manage.py load_fish` (run from `backend/`). It updates each fish by its `slug`, so running it
+again after editing the file updates the database without making duplicates.
 
 Catches are still saved in the browser, not the database, until a catch collection is added.
 Photos sent for identification and questions sent to the AI assistant are not saved.
@@ -220,9 +370,13 @@ https://www.figma.com/design/PitPisebdbCrUacfxKt3te/FishLens-Prototype?node-id=1
 
 ## Getting started
 
-You'll need [Git](https://git-scm.com) and [Node.js](https://nodejs.org) (LTS version).
+You'll need [Git](https://git-scm.com), [Git LFS](https://git-lfs.com), and
+[Node.js](https://nodejs.org) (LTS version). The fish pictures, app icons, and the offline
+identification model are stored with Git LFS; without it, the clone gets small placeholder files
+and the pictures don't show.
 
 ```bash
+git lfs install
 git clone https://github.com/carlosgonzal100/FishLens.git
 cd FishLens
 npm install -g pnpm@10.34.3
@@ -233,96 +387,201 @@ pnpm dev
 Then open http://localhost:8443 in your browser. The app uses the live backend by default,
 so no backend setup is needed.
 
+### Running the backend on your own computer
+
+Only needed to work on the backend. You'll also need [Python](https://www.python.org) 3.14 (the
+version the pipeline uses) and [MongoDB Community Server](https://www.mongodb.com/try/download/community)
+running on your computer.
+
+From the `backend` folder:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+Copy `backend/.env.example` to `backend/.env` and fill it in. For your own computer:
+
+- `MONGODB_URI`: `mongodb://localhost:27017/?directConnection=true` (your local MongoDB, not the real database)
+- `DJANGO_SECRET_KEY`: any long random text (the file shows how to make one)
+- `DJANGO_DEBUG`: `true`
+- `DJANGO_ALLOWED_HOSTS`: `localhost,127.0.0.1`
+- `CORS_ALLOWED_ORIGINS`: `http://localhost:8443`
+- `ANTHROPIC_API_KEY`, `LLM_MODEL`, `FISH_CHAT_PROMPT_VERSION`: needed for the AI assistant
+- `FISHIAL_CLIENT_ID`, `FISHIAL_CLIENT_SECRET`: needed for online fish identification; without
+  them, the app uses the offline model
+
+Never commit `backend/.env` or share its values. Then create the database tables, load the fish,
+and start the backend:
+
+```bash
+python manage.py migrate
+python manage.py load_fish
+python manage.py runserver 8000
+```
+
+In a second terminal, from the project folder, start the app pointed at your backend:
+
+```bash
+VITE_API_URL=http://localhost:8000 pnpm dev
+```
+
 ## Project structure
 
+**Frontend (`src/`)**
 - `src/main.tsx`: entry point that starts the React app
-- `src/App.tsx`: top-level component that decides which screen to show
-- `src/screens/`: full pages (starter, sign in, register, dashboard)
-- `src/components/`: reusable UI pieces
-- `src/auth/`: account and session logic (accounts are sent to and loaded from the backend)
+- `src/App.tsx`: decides which screen to show
+- `src/App.test.tsx`: the frontend unit and integration tests
+- `src/screens/`: the app's screens: splash, starter, sign in, register, dashboard, profile,
+  fish library, identify a fish, AI assistant chat, find anglers, another angler's profile, sensitive
+  account information, and delete account
+- `src/AuthenticationSettings.tsx`: the authentication security screen (1.5)
+- `src/components/`: shared pieces (the FishLens title, the fish drawing, and the private account
+  switch with follow requests on the profile)
+- `src/auth/`: accounts (sent to and loaded from the backend), the sign-in session, and the
+  name rule shared by Register and Edit Profile
+- `src/profile/`: the signed-in user's profile and profile picture, with their unit tests
+- `src/catches/`: catches a user has recorded, used by the profile's fishing summary
+- `src/social/`: searches for anglers, follows and unfollows them, and answers follow requests
+  through the backend
 - `src/chat/`: sends questions to the AI assistant through the backend
-- `backend/`: Django backend
-- `backend/accounts/`: account model, API endpoints (register, sign in, signed-in account), and backend tests
+- `src/fish/`: loads the fish library (and saves it for offline use), sends photos for
+  identification, runs the offline model, and lists the picture credits
+- `public/fish/`: the fish library pictures
+- `public/model/`: the offline identification model (Teachable Machine)
+
+**Backend (`backend/`)**
+- `backend/config/`: Django settings and the main URL list
+- `backend/accounts/`: account model, API endpoints, and backend tests
+- `backend/fish/`: fish species model, API endpoints, the Fishial.ai service, the `load_fish`
+  command, the fish data file (`data/fish_species.json`), and backend tests
 - `backend/chat/`: the AI assistant service (Claude API calls and fallback), its endpoint, and its mocked tests
 - `backend/prompts/fish_chat/`: the assistant's versioned prompt files (`v1.txt`, `v2.txt`)
 - `backend/evals/`: the golden set, the eval harness, and the baseline results
 
+**Other**
+- `.github/workflows/fishlens_ci_cd.yml`: the CI/CD pipeline
+- `spec.md`: requirements (epics, user stories, acceptance criteria)
+
+**API endpoints** (all start with the backend's address)
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/accounts/register/` | Creates an account (1.2) |
+| `POST /api/accounts/sign-in/` | Checks the username and password, returns a sign-in token (1.3) |
+| `GET /api/accounts/me/` | The signed-in user's account (2.1) |
+| `POST /api/accounts/me/name/` | Changes the signed-in user's name (2.3) |
+| `POST /api/accounts/me/picture/` | Changes the signed-in user's profile picture (2.2) |
+| `POST /api/accounts/me/privacy/` | Makes the signed-in user's account private or public (3.2) |
+| `GET /api/accounts/me/follow-requests/` | Follow requests waiting for the signed-in user's approval (3.2) |
+| `POST /api/accounts/me/follow-requests/<username>/approve/` | Approves a follow request (3.2) |
+| `POST /api/accounts/me/follow-requests/<username>/decline/` | Declines a follow request (3.2) |
+| `GET /api/accounts/anglers/?q=<text>` | Finds other users by username, at least 3 letters (3.1) |
+| `GET /api/accounts/anglers/<username>/` | Another user's profile, follower counts, and follow status (3.1, 3.2) |
+| `POST /api/accounts/anglers/<username>/follow/` | Follows a user, or sends a request if the account is private (3.1, 3.2) |
+| `POST /api/accounts/anglers/<username>/unfollow/` | Unfollows a user, or cancels a request (3.1) |
+| `GET /api/fish/` | Every fish in the library (5.1) |
+| `GET /api/fish/<slug>/` | One fish's details (5.1) |
+| `POST /api/fish/identify/` | Identifies the fish in a photo with Fishial.ai (6.1) |
+| `POST /api/chat/ask/` | Sends a question to the AI assistant (6.2) |
+
 ## Test Plan Overview
 
-FishLens will be tested at two levels: **unit testing** and **integration testing**. Each level
-answers a different question, and each catches problems the other can miss. Every test case is
-based on the acceptance criteria in `spec.md`, so each test can be traced back to a user story.
+FishLens is tested at two levels: **unit testing** and **integration testing**. Most tests are
+named after the acceptance criterion (AC) in `spec.md` that they check, so each one can be traced
+back to a user story. The pipeline runs all tests on every push and pull request to `main`.
 
 ### Testing Tools
 
 | Tool | Purpose |
 |---|---|
-| **Vitest** | Runs all unit and integration tests (the test runner for Vite projects) |
+| **Vitest** | Runs the frontend unit and integration tests |
 | **React Testing Library** + **user-event** | Displays a screen and simulates a user typing and clicking (integration tests) |
-| **jest-dom** | Adds checks for what is on the page, such as whether an element is showing (integration tests) |
-| **jsdom** | A simulated browser that gives tests access to `localStorage` and a page to draw screens on |
+| **jest-dom** | Adds checks for what is on the page, such as whether an element is showing |
+| **jsdom** | A simulated browser that gives tests `localStorage` and a page to draw screens on |
 | **Django test runner** | Runs the backend tests against a temporary MongoDB database |
 
-Frontend tests are run with `pnpm test`. Browser storage is cleared before each test so that tests
-do not affect each other, and a fake backend stands in for the real server so the tests don't
-need it running. Backend tests are run with `python manage.py test` in the `backend` folder.
-The pipeline runs both.
+### Running the tests
 
----
+Frontend, from the project folder:
+
+```bash
+pnpm test
+```
+
+Backend, from the `backend` folder. The tests need a MongoDB server; Django creates a temporary
+test database on it and deletes it afterward. Point `MONGODB_URI` at a MongoDB on your own computer
+so the tests never touch the real database:
+
+```bash
+MONGODB_URI="mongodb://localhost:27017/?directConnection=true" python manage.py test
+```
+
+Browser storage is cleared before each frontend test, so tests don't affect each other. The tests
+never call outside services: the frontend tests use a fake backend and a fake offline model, and
+the backend tests use a fake Claude and a fake Fishial.
 
 ### 1. Unit Testing
 
-**Question it answers:** Does each individual function work correctly on its own?
+**Question it answers:** Does each function work correctly on its own?
 
-Unit tests call a single function with chosen inputs and check the value it returns, without
-displaying any screens.
+Unit tests call one function with chosen inputs and check what it returns, without displaying
+any screens.
 
-**What will be unit tested**
-- Session functions in `src/auth/session.ts`: `isSignedIn`, `startSession`, `endSession`
-- Registration rules (User Story 1.2), once they are moved out of `RegisterScreen.tsx` into
-  their own validation function
-
-**Example test cases**
-
-| User story | Test | Expected result |
+| What is tested | User story | Tests |
 |---|---|---|
-| 1.1 | `isSignedIn()` for a new visitor | `false` |
-| 1.1 | `startSession()`, then `isSignedIn()` | `true` |
-| 1.4 | `startSession()`, `endSession()`, then `isSignedIn()` | `false` |
+| Session functions (`isSignedIn`, `startSession`, `endSession`) | 1.1, 1.4 | 3 |
+| Name rule: 3 to 20 letters, including accented letters | 1.2, 2.3 | 2 |
+| Profile picture files: JPEG, PNG, and WebP accepted; SVG, non-images, and files over 10 MB rejected | 2.2 | 2 |
+| Profile details, fishing summary, and catch history (`src/profile/profile.test.ts`) | 2.1 | 9 |
 
-**Boundary value tests for registration (User Story 1.2)**
-
-Because the spec gives exact limits, these tests check the value just below, exactly at,
-and just above each limit.
+**Boundary value tests.** The spec gives exact limits, so the tests check values just outside and
+exactly at each limit:
 
 | Rule | Test values | Expected result |
 |---|---|---|
 | First/last name is 3–20 letters | 2 / 3 / 20 / 21 letters | Rejected / accepted / accepted / rejected |
 | Username is 8–16 characters | 7 / 8 / 16 / 17 characters | Rejected / accepted / accepted / rejected |
-| Password has 8+ characters, a letter, a number, and a special character | `"abc12!x"` (7 chars) / `"abcdefg1"` (no special) / `"abcdef1!"` | Rejected / rejected / accepted |
-
----
+| Password has 8+ characters, a letter, a number, and a special character | `Fish!12` (7 characters) / `Fish!123` (8 characters) | Rejected / accepted |
+| | `12345!678` (no letter) / `Fishing!!` (no number) / `Fishing12` (no special character) | Rejected |
 
 ### 2. Integration Testing
 
-**Question it answers:** Do the screens, account storage, and sign-in session work correctly
-together?
+**Question it answers:** Do the screens, the app's code, and the backend work correctly together?
 
-Integration tests display a real screen, type and click the way a user would, and check what
-the user sees. Unlike unit tests, they use the real screens and the real account and session
-code together, so they catch problems that only appear when the pieces are connected.
+Frontend integration tests open the real app, type and click the way a user would, and check
+what the user sees. Backend integration tests send requests to the Django API and check the
+response and the database.
 
-**Example test cases**
+**Frontend** (`src/App.test.tsx`):
 
-| User story | Scenario | Expected result |
+| User story | Tests | Examples |
 |---|---|---|
-| 1.3 | Sign in with a saved account's username and the wrong password | "Incorrect username or password" is shown; the user is not signed in |
-| 1.3 | Sign in with a saved account's correct username and password | The user is signed in and taken to the dashboard |
-| 1.2 | Register with a username or email that is already in use | The account is not created and an "already in use" message is shown |
-| 1.2 → 1.3 | Register a new account, then sign in with it | Sign-in succeeds |
-| 1.1 / 1.4 | Sign out, then try to reach the dashboard | The user is sent back to the starter screen |
+| 1.1 Starter screen | 3 | A user who did not log out goes straight to the dashboard on reopening |
+| 1.2 Register | 7 | One test per registration rule; a username or email already in use is rejected |
+| 1.3 Sign in | 2 | A wrong username or password shows the exact message and lets the user retry |
+| 1.4 Sign out | 2 | After logging out, the app's features are blocked until signing in again |
+| 2.2 Profile picture | 4 | The new image is displayed as the profile picture; an unsupported file is rejected |
+| 2.3 Edit profile | 2 | A valid name can be saved; an invalid name is not saved and the rule is shown |
+| 3.1 Follow users | 3 | Following a public account needs no approval; unfollowing stops following; a search needs at least 3 letters |
+| 3.2 Follow private accounts | 5 | Following a private account sends a request; the owner approves or declines it; only approved followers see the activity |
+| 5.1 Browse fish | 5 | Selecting a species shows its information; an error shows when the database can't be reached |
+| 5.2 Search fish | 3 | Searching shows the matching species, whatever the capital letters; a search with no matches says so |
+| 6.1 Identify a fish | 14 | An identified fish links to the fish library; when Fishial is unavailable or there's no internet, the device's model makes a guess |
+| 6.2 AI assistant | 6 | A question gets a response; an error shows when the assistant can't be reached |
+| Offline mode | 4 | The saved fish library can be browsed with no internet; the profile still shows with no internet; signing out deletes the saved profile |
 
+**Backend** (`backend/accounts/tests.py`, `backend/chat/tests.py`, `backend/fish/tests.py`):
 
+| Area | Tests | Examples |
+|---|---|---|
+| Accounts (1.2, 1.3, 2.1, 2.2, 2.3) | 19 | One test per registration rule; a user can only see and change their own details |
+| Following (3.1, 3.2) | 17 | One test per acceptance criterion; a user can't follow themselves or follow twice; users can only answer requests sent to them; no email is shown |
+| AI assistant (6.2) | 11 | One test per acceptance criterion; rate limits, server errors, a bad key, lost connections, and timeouts all give the fallback message |
+| Fish library and identification (5.1, 6.1) | 12 | Species list and details; `load_fish` adds the data file once; Fishial failures fall back |
+
+**Totals:** 76 frontend tests and 59 backend tests.
 
 ## CI/CD Pipeline
 
@@ -333,9 +592,9 @@ It runs automatically on every push and every pull request to `main`, in five st
 |---|---|
 | **Setup** | Checks out the code and installs Node.js 22 and pnpm |
 | **Dependencies** | Installs the project's packages with `pnpm install --frozen-lockfile` |
-| **Test** | Runs the frontend tests (`pnpm test`), then the backend tests (`python manage.py test`) against a temporary MongoDB that is deleted when the job ends. The AI is mocked in these tests, so they need no API key |
+| **Test** | Runs the frontend tests (`pnpm test`), then the backend tests (`python manage.py test`) against a temporary MongoDB that is deleted when the job ends. Claude and Fishial.ai are faked in these tests, so they need no API keys |
 | **Eval** | Runs the AI assistant's eval suite against the real Claude API (see [AI Feature](#ai-feature-fish-assistant-user-story-62)) and fails if the results fall below the thresholds. Runs only on pull requests, after Test passes, and only calls the API when the pull request changes AI-related files (`backend/prompts/`, `backend/chat/`, `backend/evals/`, `backend/requirements.txt`, or the workflow); otherwise it passes without cost. The results are uploaded as the `eval-results` artifact |
-| **Deploy** | Builds the React app and deploys it to Vercel. Runs only on pushes to `main`, after Test passes |
+| **Deploy** | Downloads the Git LFS files (fish pictures, icons, and the offline model), builds the React app, and deploys it to Vercel. Runs only on pushes to `main`, after Test passes. Without the LFS download, the live site would get small placeholder files instead of the pictures and model |
 
 The backend is deployed by Vercel's GitHub integration whenever `main` changes.
 
@@ -359,6 +618,23 @@ teammate approves and that passes the pipeline.
 | 1.6: manage sensitive account information (frontend) | #51 |
 | 2.1: view profile | #50 |
 | 6.2: AI assistant (chat screen, Claude backend, fallback, eval suite, Eval stage) | #57 |
+| 1.7: delete account | #53 |
+| 2.3: edit profile | #55 |
+| 2.2: profile picture | #59 |
+| 6.2: chat screen | #58 |
+| 5.1: browse the fish library | #60 |
+| 5.2: search the fish library | #61 |
+| 6.1: identify a fish from a photo (Fishial.ai through the backend) | #63 |
+| 6.1: identification on the device when Fishial can't be used | #64 |
+| 6.1: common names from Fishial; installable app that opens offline, with a saved fish library | #66 |
+| Dashboard redesign | #67 |
+| 5.1: 21 more Long Island species (41 in all) | #65 |
+| 5.1: a picture for every fish, with credits | #68 |
+| Phone layout for sign in and register; pictures on the live site (Git LFS in the deploy) | #69 |
+| 3.1, 3.2: follow users and private accounts (frontend and backend tests) | #73, #74 |
+| 5.1: features, habitat, and best bait for every fish | `feature/fish-details` |
+| Offline mode: fish pictures and profile | `feature/offline-photos-profile` |
+| 6.1: offline model checks the mirrored photo; photo tip | `feature/offline-model-tips` |
 
 ## Secrets
 
@@ -369,8 +645,9 @@ No secrets are stored in the code, the workflow file, or the commit history.
 | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | GitHub Secrets | The Deploy stage |
 | `MONGODB_URI`, `DJANGO_SECRET_KEY` | Vercel environment variables (backend project) | The live backend, which Vercel runs |
 | `ANTHROPIC_API_KEY` | GitHub Secrets, and Vercel environment variables (backend project) | The Eval stage, and the live backend's AI assistant |
+| `FISHIAL_CLIENT_ID`, `FISHIAL_CLIENT_SECRET` | Vercel environment variables (backend project) | Fish photo identification (User Story 6.1) |
 
-The API key is only used by the backend. The React app never sees it.
+The API keys are only used by the backend. The React app never sees them.
 
 On your own computer, backend secrets go in `backend/.env`, which Git ignores. `backend/.env.example`
 shows the names with placeholder values. The `DJANGO_SECRET_KEY` in the workflow file is a
@@ -378,14 +655,24 @@ placeholder used only for the temporary test database, not a real secret.
 
 ## Current limitations
 
-Accounts work on any device, but catches are still stored in the browser's localStorage, so
-they only exist on one device and browser. The backend will need more features for
-anything that involves multiple users (following, groups, competitions).
+The main limitation is the **accuracy of the offline fish identification model**. It was trained
+with the time we had, in Teachable Machine on a personal computer, which limited it to 12 species
+and 3,600 training photos (300 per species). On 120 photos it never saw, its first guess is right
+65.8% of the time.
 
-The AI assistant answers each question on its own; it doesn't remember earlier questions in the
-conversation. It also doesn't answer regulation questions yet (it refers users to NY DEC) until it
-can read them from the regulations database (Epic 5). Fish photo identification (6.1) and asking
-about an identified fish (6.3) are not built yet.
+Two changes reduce wrong answers without retraining:
+
+- The app only shows a guess when the model is at least 90% sure. At that level it is right 78.4%
+  of the time (69 of 88 photos), helped by checking each photo twice, as taken and mirrored.
+- The Identify a Fish screen tells users how to take a good photo: the whole fish, from the side,
+  filling most of the picture.
+
+The model also can't tell when a photo has no fish in it, so its answers are labeled as guesses
+that can be wrong. Higher accuracy would need cleaner training photos or a model trained outside
+Teachable Machine, which needs more time and computing power than we had.
+
+Online identification uses Fishial.ai, which is more accurate but its free plan gives only 100
+credits a month. When they run out, or without internet, the app falls back to the offline model.
 
 ## AI Feature: Fish Assistant (User Story 6.2)
 
@@ -462,7 +749,7 @@ Results so far:
 A perfect score may also mean the golden set is on the easy side, so harder cases should be added
 over time.
 
-### Prompt-injection risk (to fix in Sprint 4)
+### Prompt-injection risk (known, not fixed)
 
 The backend wraps the user's question in `<question>` tags, and the prompt tells Claude to treat
 that text as data. Nothing in the code stops a user from typing `</question>` themselves and
@@ -472,17 +759,102 @@ is the model following the prompt (it resisted the simpler version in the golden
 successful attack could turn the assistant into a general chatbot paid from our API credits,
 produce invented regulation numbers, or leak the prompt. The impact is limited: answers are shown
 only to the person who asked, the model has no tools or private data, and React escapes the
-output. Planned fix: strip or escape `<` and `>` in the question before sending it, check answers
-for prompt text, and add these attacks to the golden set.
+output. The golden set has two injection tests, including one that uses `</question>` to ask for
+the prompt (question 19), and the assistant passes both. A longer attack like the one above is not
+tested. A fix would be to strip or escape `<` and `>` in the question before sending it and to
+check answers for prompt text; this has not been done.
+
+## Fish Identification (User Story 6.1)
+
+Signed-in users open **Identify a Fish** from the dashboard, take or choose one photo, and tap
+Identify. The screen gives a tip for a good photo: the whole fish, from the side, filling most of
+the picture.
+
+**Online (Fishial.ai).** The app shrinks the photo (longest side 1024 pixels) and sends it to the
+Django backend (`POST /api/fish/identify/`). The backend sends it to the
+[Fishial.ai](https://fishial.ai) recognition API, so the Fishial keys never reach the app.
+
+| Item | Fishial identification |
+|---|---|
+| Code | `backend/fish/identify_service.py` (all Fishial code), `backend/fish/views.py` (endpoint), `src/fish/identifyFish.ts` (app side) |
+| Steps | Get a login token, get an upload link, upload the photo, ask Fishial to recognize it |
+| Limits | Signed-in users only; 15-second timeout per step |
+| Not sure | Below 60% accuracy the app says the fish couldn't be identified instead of guessing |
+| Result | The species, its common name, and a link to its Fish Library page when it's one of our 41 fish |
+| Photos saved | None; the photo is only sent to Fishial |
+
+**Offline (on the device).** When Fishial can't be used (no internet, Fishial is down, or the
+monthly credits are used up), a model on the device makes a guess instead (`src/fish/offlineModel.ts`).
+
+- Trained with Google's [Teachable Machine](https://teachablemachine.withgoogle.com) on 12 common
+  Long Island species (striped bass, bluefish, fluke, porgy, black sea bass, blackfish, weakfish,
+  Atlantic mackerel, largemouth bass, bluegill, yellow perch, chain pickerel), 300 iNaturalist
+  photos each. The model is saved in `public/model/` and runs in the browser with TensorFlow.js.
+- The photo is checked twice, as taken and mirrored, and the two answers are averaged.
+- The app shows an answer only when the model is at least 90% sure, and labels it an
+  "offline guess" that can be wrong. Otherwise it says the fish couldn't be identified.
+
+Measured on 120 photos the model never saw (10 per species, also from iNaturalist):
+
+| | First guess right | Photos answered (90% sure or more) | Right on those |
+|---|---|---|---|
+| Model alone | 79 / 120 (65.8%) | 90 / 120 | 69 / 90 (76.7%) |
+| With the mirrored check (in the app) | 79 / 120 (65.8%) | 88 / 120 | 69 / 88 (78.4%) |
+
+The model can't tell when a photo has no fish in it, so it can name a species for any photo.
+That's why its answers are labeled as guesses.
+
+## Offline mode
+
+FishLens is an installable web app (built with `vite-plugin-pwa`). After it's opened once with
+internet, these work without internet:
+
+- The app itself, the fish pictures, and the offline identification model, which are saved on the
+  device when the app is installed or opened
+- The Fish Library: every fish is saved on the device when a signed-in user opens the app
+- The user's profile: a copy of the signed-in account is saved on the device and deleted on sign out
+- Fish identification, using the offline model (see above)
+
+Signing in, registering, editing the profile, and the AI assistant need internet.
 
 
 
-## Attribution & Sources:
-database from fishbase.org under Attribution-NonCommercial 4.0 https://creativecommons.org/licenses/by-nc/4.0/:
+## Attribution & Sources
 
-https://fishbase.org/country/CountryChecklist.php?what=list&trpp=50&c_code=840&csub_code=US-NY&cpresence=present&vhabitat=all2&ext_CL=on&ext_pic=on
+### Fish list
 
-Fish library details (features and habitat) for the 23 Long Island fish added later were written from each species' FishBase summary page (Froese, R. and D. Pauly, editors, FishBase, www.fishbase.se, CC BY-NC 4.0). These details come from NOAA Fisheries (public domain) instead:
+- **Original 20 fish:** 8 freshwater fish from the NY DEC freshwater sportfish brochure
+  (https://dec.ny.gov/sites/default/files/2026-08/freshwatersportfishbrochure.pdf) and 12 saltwater
+  fish from the NY DEC Recreational Saltwater Fishing Regulations
+  (https://dec.ny.gov/things-to-do/saltwater-fishing/recreational-fishing-regulations).
+- **21 fish added in #65:** 18 saltwater fish from the same NY DEC saltwater regulations table, and
+  3 freshwater fish (brook trout, rainbow trout, walleye) from the NY DEC Region 1 (Long Island)
+  special fishing regulations
+  (https://dec.ny.gov/things-to-do/freshwater-fishing/regulations/region-1-special-fishing).
+- New York State freshwater fishing regulations:
+  https://dec.ny.gov/things-to-do/freshwater-fishing/regulations
+
+### Fish details (features and habitat)
+
+**Original 20 fish:**
+
+- Bluegill, brown trout, chain pickerel, common carp, largemouth bass, pumpkinseed, smallmouth
+  bass, yellow perch: NY DEC freshwater sportfish brochure (link above)
+- Atlantic cod, Atlantic mackerel, black sea bass, kingfish, porgy, winter flounder: NOAA,
+  https://www.noaa.gov/
+- Black sea bass, blackfish, bluefish, fluke, porgy, striped bass, weakfish, winter flounder:
+  New York Sea Grant Fish ID Guide, https://seagrant.sunysb.edu/nysportfishing/FishIDGuide.pdf
+- Blackfish, bluefish, fluke, striped bass: New York Sea Grant, *Color Your Catch*,
+  https://seagrant.sunysb.edu/marinefish/pdfs/ColorYourCatch.pdf
+- Atlantic mackerel, Atlantic cod: NY DEC nearshore fish guide,
+  https://extapps.dec.ny.gov/docs/wildlife_pdf/nearshorefish.pdf
+
+Kingfish and sea robin had only their names at first; their details were added later with the 21
+new fish.
+
+**The 21 added fish, plus kingfish and sea robin (23 fish):** written from each species' FishBase
+summary page (Froese, R. and D. Pauly, editors, FishBase, www.fishbase.se, CC BY-NC 4.0). These
+details come from NOAA Fisheries (public domain) instead:
 
 - Atlantic sturgeon (features and habitat): https://www.fisheries.noaa.gov/species/atlantic-sturgeon
 - Monkfish (appearance; size and lifespan are from FishBase): https://www.fisheries.noaa.gov/species/monkfish
@@ -493,7 +865,10 @@ NOAA has no page for these two, so their features come from:
 - Red drum: Chesapeake Bay Program Field Guide, https://www.chesapeakebay.net/discover/field-guide/entry/red-drum
 - Northern kingfish: Florida Fish and Wildlife Conservation Commission (FWC), https://myfwc.com/wildlifehabitats/profiles/saltwater/drums/northern-kingfish
 
-Best bait and lures. No single source covers every fish, so each one uses the source below. Fish with no reliable bait information are left blank, and the app hides blank sections.
+### Best bait and lures
+
+No single source covers every fish, so each one uses the source below. Fish with no reliable bait
+information are left blank, and the app hides blank sections.
 
 - Striped bass, bluefish, fluke, porgy, brook trout, walleye: New York Sea Grant, *New York Sportfishing Guide* (2005), https://www.seagrant.sunysb.edu/nysportfishing/pubs/SportfishingGuide.pdf
 - Weakfish: New York Sea Grant fish profile, https://www.seagrant.sunysb.edu/marinefish/pdfs/Weakfish.pdf
@@ -510,10 +885,78 @@ Best bait and lures. No single source covers every fish, so each one uses the so
 - Pollock: Maine Sea Grant, Maine Seafood Guide, https://seagrant.umaine.edu/maine-seafood-guide/pollock/
 - Hickory shad: North Carolina Wildlife Resources Commission, https://www.ncwildlife.gov/species/hickory-shad
 
-New York State Fishing Regulations:
+### Fish pictures
 
-https://dec.ny.gov/things-to-do/freshwater-fishing/regulations
+All 41 pictures in `public/fish/` come from
+[Wikimedia Commons](https://commons.wikimedia.org) and are public domain or licensed CC0,
+CC BY, or CC BY-NC. Each picture's artist and link are listed in `src/fish/photoCredits.ts` and shown
+under the picture on its fish page.
 
+### Offline model training photos
+
+The 3,720 photos used to train and test the offline model
+(310 per species) come from [iNaturalist](https://www.inaturalist.org) research-grade observations
+licensed CC0, CC BY, or CC BY-NC. Each photo's author, license, and observation link are listed in
+[`docs/training-photo-credits.csv`](docs/training-photo-credits.csv). The photos themselves are not in this repo;
+only the trained model is.
+
+### AI assistant golden set
+
+The expected facts in `backend/evals/golden_fish_chat.jsonl` were checked by hand against these
+sources:
+
+| Questions | Source |
+|---|---|
+| 1, 2, 4 | NOAA Fisheries, https://www.fisheries.noaa.gov/ |
+| 3 | Britannica, https://www.britannica.com |
+| 5 (and 8, the same question with typos) | On The Water, https://onthewater.com/6-places-to-catch-a-10-pound-fluke |
+| 6 | The Fisherman, https://www.thefisherman.com/article/blackfish-find-your-own-bottom-2/ |
+| 7 | On The Water, https://onthewater.com/holdover-stripers-on-long-island |
+| 9 | Northforker, https://archive.northforker.com/2018/10/the-perfect-bait-for-blackfish-north-fork-outdoors/ |
+| 10 | Personal fishing experience (Carlos) |
+| 11 | Salt Strong, https://www.saltstrong.com/articles/best-live-bait-for-flounder/ |
+| 12 | FishingBooker, https://fishingbooker.com/blog/best-bait-for-striped-bass/ |
+
+Questions 13–19 test how the assistant handles a made-up fish, regulation questions, off-topic
+questions, and prompt-injection attempts, so they have no outside source.
+
+### Services and tools
+
+- Fish photo identification: [Fishial.ai](https://fishial.ai) recognition API, following Fishial's
+  developer documentation (https://portal.fishial.ai). The common names it returns come from its
+  FishAngler data.
+- Offline model: trained with Google [Teachable Machine](https://teachablemachine.withgoogle.com),
+  run with [TensorFlow.js](https://www.tensorflow.org/js).
+- AI assistant: Anthropic [Claude API](https://docs.anthropic.com).
+
+### Libraries, fonts, and tools
+
+**Frontend libraries:** [React](https://react.dev), [Vite](https://vite.dev),
+[TypeScript](https://www.typescriptlang.org), [Tailwind CSS](https://tailwindcss.com),
+[vite-plugin-pwa](https://vite-pwa-org.netlify.app) (with Google's Workbox),
+[TensorFlow.js](https://www.tensorflow.org/js).
+
+**Backend libraries:** [Django](https://www.djangoproject.com),
+[django-mongodb-backend](https://github.com/mongodb/django-mongodb-backend),
+[django-cors-headers](https://github.com/adamchainz/django-cors-headers),
+[python-dotenv](https://github.com/theskumar/python-dotenv),
+[Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python), httpx2.
+
+**Testing:** [Vitest](https://vitest.dev), [React Testing Library](https://testing-library.com),
+user-event, jest-dom, [jsdom](https://github.com/jsdom/jsdom).
+
+**Fonts:** DM Sans and Libre Caslon Display, from [Google Fonts](https://fonts.google.com).
+
+**Offline model:** trained with Google Teachable Machine, which builds on Google's MobileNet
+image model.
+
+**Hosting and services:** [MongoDB Atlas](https://www.mongodb.com/atlas) (database),
+[Vercel](https://vercel.com) (hosting), [GitHub Actions](https://github.com/features/actions)
+(CI/CD), [Git LFS](https://git-lfs.com) (large files).
+
+**AI tools used to build the project:** [Figma Make](https://www.figma.com/make) (first version
+of the app's screens; the code started from a Figma Make project), and Claude Code and Claude.ai
+(help writing code, tests, and documentation, as described in the team's AI disclosure notes).
 
 ## Context Diagram
 
