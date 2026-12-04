@@ -16,6 +16,7 @@ export type Account = {
   username: string; // saved in lowercase
   passwordHash?: string; // the backend never sends this to the app
   profilePicture?: string | null; // a small JPEG data URL (User Story 2.2)
+  isPrivate?: boolean; // new followers need approval (User Story 3.2)
 };
 
 type FormErrors = Record<string, string>;
