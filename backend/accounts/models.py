@@ -18,3 +18,21 @@ class Account(models.Model):
 
     def __str__(self):
         return self.username
+
+
+class Follow(models.Model):
+    """One user following another, saved in the "follows" collection (User Story 3.1)."""
+
+    follower = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="following_links")
+    following = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="follower_links")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "follows"
+        # Someone can follow the same account only once.
+        constraints = [
+            models.UniqueConstraint(fields=["follower", "following"], name="unique_follow"),
+        ]
+
+    def __str__(self):
+        return f"{self.follower} -> {self.following}"

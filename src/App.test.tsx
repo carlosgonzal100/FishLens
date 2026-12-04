@@ -108,6 +108,13 @@ const UI = {
   identifyUnavailable: /isn't available/i,
   offlineGuess: /offline guess/i,
   canBeWrong: /can be wrong/i,
+  findAnglers: /find anglers/i,
+  searchAnglers: /search by username/i,
+  search: /^search$/i,
+  searchRule: /at least 3/i,
+  noAnglers: /no anglers match/i,
+  follow: /^follow$/i,
+  unfollow: /^unfollow$/i,
 };
 
 // Requirement messages are paragraphs. Looking only at paragraphs stops a test from
@@ -118,6 +125,10 @@ let user: UserEvent;
 
 // The accounts the fake backend has saved, like the accounts collection in the database.
 let serverAccounts: RegistrationValues[] = [];
+
+// Who follows whom in the fake database, like the follows collection (User Story 3.1).
+type ServerFollow = { follower: string; following: string };
+let serverFollows: ServerFollow[] = [];
 
 // The questions the fake AI assistant received, and its answer to each one.
 // Claude itself is never called: backend/chat/tests.py and the eval suite test that part.
@@ -196,6 +207,15 @@ async function fakeBackend(url: string, options: RequestInit) {
     return reply(200, { answer: chatAnswer(question), source: "llm:v2" });
   }
 
+  // User Story 3.1: following other anglers. The token decides who is acting.
+  const accountsPath = url.split("/api/accounts/")[1] ?? "";
+  if (accountsPath.startsWith("anglers/")) {
+    const header = (options.headers as Record<string, string>).Authorization;
+    const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
+    if (!account) return reply(401, { errors: { form: "Please sign in again." } });
+    return fakeFollowBackend(accountsPath, account);
+  }
+
   if (url.endsWith("/me/")) {
     const header = (options.headers as Record<string, string>).Authorization;
     const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
@@ -248,9 +268,50 @@ async function fakeBackend(url: string, options: RequestInit) {
     : reply(401, { errors: { form: "Incorrect username or password" } });
 }
 
+// What one angler sees in a search result.
+function fakeAnglerCard(account: RegistrationValues) {
+  return { username: account.username, firstName: account.firstName, lastName: account.lastName };
+}
+
+// Another angler's profile, as the real backend builds it in angler_profile().
+function fakeAnglerProfile(me: RegistrationValues, angler: RegistrationValues) {
+  const following = serverFollows.some((f) => f.follower === me.username && f.following === angler.username);
+  return {
+    ...fakeAnglerCard(angler),
+    profilePicture: null,
+    followers: serverFollows.filter((f) => f.following === angler.username).length,
+    following: serverFollows.filter((f) => f.follower === angler.username).length,
+    followStatus: following ? "following" : "none",
+    isMe: me.username === angler.username,
+  };
+}
+
+// Stands in for the follow endpoints in backend/accounts/views.py (User Story 3.1).
+function fakeFollowBackend(path: string, me: RegistrationValues) {
+  const reply = (status: number, body: unknown) => ({ status, json: async () => body });
+
+  if (path.startsWith("anglers/?q=")) {
+    const text = decodeURIComponent(path.slice("anglers/?q=".length)).toLowerCase();
+    const found =
+      text.length < 3 ? [] : serverAccounts.filter((a) => a.username.includes(text) && a.username !== me.username);
+    return reply(200, { anglers: found.map(fakeAnglerCard) });
+  }
+
+  const [, username, action] = path.match(/^anglers\/([^/]+)\/(?:(follow|unfollow)\/)?$/) ?? [];
+  const angler = serverAccounts.find((a) => a.username === username);
+  if (!angler) return reply(404, { errors: { form: "That angler doesn't exist." } });
+  const mine = (f: ServerFollow) => f.follower === me.username && f.following === angler.username;
+  if (action === "follow" && angler !== me && !serverFollows.some(mine)) {
+    serverFollows.push({ follower: me.username, following: angler.username });
+  }
+  if (action === "unfollow") serverFollows = serverFollows.filter((f) => !mine(f));
+  return reply(200, { angler: fakeAnglerProfile(me, angler) });
+}
+
 beforeEach(() => {
   localStorage.clear(); // each test starts with no one signed in
   serverAccounts = []; // and no accounts
+  serverFollows = []; // and no one following anyone
   chatQuestions = [];
   chatAnswer = (question) => `Fake answer to: ${question}`;
   identifyPhotos = [];
@@ -1280,5 +1341,80 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     await user.click(screen.getByRole("button", { name: UI.backToDashboard }));
 
     await waitForDashboard();
+  });
+});
+
+// A second angler for the follow tests (User Story 3.1).
+const JORDAN: RegistrationValues = {
+  firstName: "Jordan",
+  lastName: "Lee",
+  email: "jordan@example.com",
+  username: "jordanfishes",
+  password: "Bass!2025",
+};
+
+// Saves an account straight into the fake database, as if that person had registered.
+function givenAccount(values: RegistrationValues) {
+  serverAccounts.push({ ...values });
+}
+
+// From the dashboard: searches for an angler by username and opens their profile.
+async function openAnglerProfile(angler: RegistrationValues) {
+  await user.click(screen.getByRole("button", { name: UI.findAnglers }));
+  await user.type(await screen.findByLabelText(UI.searchAnglers), angler.username);
+  await user.click(screen.getByRole("button", { name: UI.search }));
+  await user.click(await screen.findByRole("button", { name: new RegExp(`@${angler.username}`) }));
+  await screen.findByRole("heading", { name: `${angler.firstName} ${angler.lastName}` });
+}
+
+// The number shown above a label on an angler's profile, like the 1 above "Followers".
+function statValue(label: RegExp) {
+  return screen.getByText(label).previousElementSibling?.textContent;
+}
+
+describe("INTEGRATION TESTS: User Story 3.1 - Follow Users", () => {
+  //Signs in, finds Jordan, and follows him. Expects to follow him right away, with no
+  //approval, and the follow to be saved in the (fake) database.
+  //Supports User Story 3.1 AC1
+  it("AC1: following a user needs no approval", async () => {
+    await signInThroughApp();
+    givenAccount(JORDAN);
+    await openAnglerProfile(JORDAN);
+
+    await user.click(screen.getByRole("button", { name: UI.follow }));
+
+    expect(await screen.findByRole("button", { name: UI.unfollow })).toBeInTheDocument();
+    expect(statValue(/^followers$/i)).toBe("1");
+    expect(serverFollows).toEqual([{ follower: VALID_ACCOUNT.username, following: JORDAN.username }]);
+  });
+
+  //Follows Jordan, then unfollows him. Expects the follow to be gone from the (fake) database.
+  //Supports User Story 3.1 AC2
+  it("AC2: unfollowing a user stops following them", async () => {
+    await signInThroughApp();
+    givenAccount(JORDAN);
+    await openAnglerProfile(JORDAN);
+    await user.click(screen.getByRole("button", { name: UI.follow }));
+
+    await user.click(await screen.findByRole("button", { name: UI.unfollow }));
+
+    expect(await screen.findByRole("button", { name: UI.follow })).toBeInTheDocument();
+    expect(statValue(/^followers$/i)).toBe("0");
+    expect(serverFollows).toEqual([]);
+  });
+
+  //A search needs 3 letters, and searching for your own username finds no one.
+  it("a search needs at least 3 letters and never lists yourself", async () => {
+    await signInThroughApp();
+    await user.click(screen.getByRole("button", { name: UI.findAnglers }));
+    const searchBox = await screen.findByLabelText(UI.searchAnglers);
+
+    await user.type(searchBox, "fi");
+    await user.click(screen.getByRole("button", { name: UI.search }));
+    expect(await screen.findByText(UI.searchRule, MESSAGE)).toBeInTheDocument();
+
+    await user.type(searchBox, "shfan");
+    await user.click(screen.getByRole("button", { name: UI.search }));
+    expect(await screen.findByText(UI.noAnglers, MESSAGE)).toBeInTheDocument();
   });
 });

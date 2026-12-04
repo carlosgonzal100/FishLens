@@ -1,0 +1,91 @@
+/* User Story 3.1 — Find anglers and angler profiles.
+   Cards, avatars, stats, and buttons reuse the profile styles in ProfileScreen.css. */
+
+.social-title {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.social-search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.social-search label {
+  color: #5b6770;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.social-search-row {
+  display: flex;
+  gap: 10px;
+}
+
+.social-search-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #d5dee3;
+  border-radius: 10px;
+  font: inherit;
+}
+
+.social-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.angler-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid #d5dee3;
+  border-radius: 14px;
+  background: #ffffff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.angler-row:hover,
+.angler-row:focus-visible {
+  border-color: #1c7c8c;
+}
+
+.angler-initials {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #dceff2;
+  color: #1c7c8c;
+  font-weight: 700;
+}
+
+.angler-names {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.angler-names span {
+  color: #5b6770;
+  font-size: 0.875rem;
+}
+
+.social-activity h2 {
+  margin: 0 0 10px;
+  font-size: 1.1rem;
+}

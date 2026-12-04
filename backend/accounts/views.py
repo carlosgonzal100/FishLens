@@ -9,7 +9,7 @@ from django.db import IntegrityError
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import Account
+from .models import Account, Follow
 
 TOKEN_SALT = "fishlens.accounts.session"
 
@@ -240,3 +240,118 @@ def update_picture(request):
     account.profile_picture = picture
     account.save(update_fields=["profile_picture"])
     return JsonResponse({"account": public_account(account)})
+
+
+# User Story 3.1 - Follow Users
+
+ANGLER_NOT_FOUND = {"errors": {"form": "That angler doesn't exist."}}
+
+# Searches need this many letters, so no one can list every user at once.
+MIN_SEARCH_LETTERS = 3
+MAX_SEARCH_RESULTS = 10
+
+
+def find_account(username):
+    return Account.objects.filter(username=username.lower()).first()
+
+
+def angler_card(account):
+    # A short summary of another user for lists. No email, and no picture, so
+    # lists stay small.
+    return {
+        "username": account.username,
+        "firstName": account.first_name,
+        "lastName": account.last_name,
+    }
+
+
+def follow_status(viewer, angler):
+    """Where viewer stands with angler: "following" or "none"."""
+    if Follow.objects.filter(follower=viewer, following=angler).exists():
+        return "following"
+    return "none"
+
+
+def angler_profile(viewer, angler):
+    # What one user may see of another user's profile. The email stays on the server.
+    return {
+        **angler_card(angler),
+        "profilePicture": angler.profile_picture or None,
+        "followers": angler.follower_links.count(),
+        "following": angler.following_links.count(),
+        "followStatus": follow_status(viewer, angler),
+        "isMe": viewer.pk == angler.pk,
+    }
+
+
+@require_GET
+def search_anglers(request):
+    """User Story 3.1: find other users by username, so they can be followed."""
+    viewer = signed_in_account(request)
+    if not viewer:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    text = request.GET.get("q", "").strip().lower()
+    if len(text) < MIN_SEARCH_LETTERS:
+        return JsonResponse({"anglers": []})
+
+    # Usernames are saved in lowercase, so this finds "FishFan" too. You never find yourself.
+    matches = (
+        Account.objects.filter(username__contains=text)
+        .exclude(pk=viewer.pk)
+        .order_by("username")[:MAX_SEARCH_RESULTS]
+    )
+    return JsonResponse({"anglers": [angler_card(account) for account in matches]})
+
+
+@require_GET
+def angler(request, username):
+    """User Story 3.1: another user's profile and whether you follow them."""
+    viewer = signed_in_account(request)
+    if not viewer:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    target = find_account(username)
+    if not target:
+        return JsonResponse(ANGLER_NOT_FOUND, status=404)
+    return JsonResponse({"angler": angler_profile(viewer, target)})
+
+
+@require_POST
+def follow(request, username):
+    """User Story 3.1 AC1"""
+    # The token decides who is following, so no one can follow on someone else's behalf.
+    viewer = signed_in_account(request)
+    if not viewer:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    target = find_account(username)
+    if not target:
+        return JsonResponse(ANGLER_NOT_FOUND, status=404)
+    if target.pk == viewer.pk:
+        return JsonResponse({"errors": {"form": "You can't follow yourself."}}, status=400)
+
+    # AC1: the user is followed right away, with no approval.
+    # Following again changes nothing, so a double tap can't follow twice.
+    if not Follow.objects.filter(follower=viewer, following=target).exists():
+        try:
+            Follow.objects.create(follower=viewer, following=target)
+        except IntegrityError:
+            pass  # a second tap saved the same follow at the same moment
+
+    return JsonResponse({"angler": angler_profile(viewer, target)})
+
+
+@require_POST
+def unfollow(request, username):
+    """User Story 3.1 AC2"""
+    viewer = signed_in_account(request)
+    if not viewer:
+        return JsonResponse(SIGN_IN_AGAIN, status=401)
+
+    target = find_account(username)
+    if not target:
+        return JsonResponse(ANGLER_NOT_FOUND, status=404)
+
+    Follow.objects.filter(follower=viewer, following=target).delete()
+    return JsonResponse({"angler": angler_profile(viewer, target)})

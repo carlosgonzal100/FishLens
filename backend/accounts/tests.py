@@ -6,13 +6,14 @@ import json
 
 from django.test import TestCase
 
-from .models import Account
+from .models import Account, Follow
 
 REGISTER_URL = "/api/accounts/register/"
 SIGN_IN_URL = "/api/accounts/sign-in/"
 ME_URL = "/api/accounts/me/"
 NAME_URL = "/api/accounts/me/name/"
 PICTURE_URL = "/api/accounts/me/picture/"
+SEARCH_URL = "/api/accounts/anglers/"
 
 VALID_ACCOUNT = {
     "firstName": "Alex",
@@ -282,3 +283,107 @@ class ProfilePictureTests(AccountsTestCase):
         self.update_picture(self.sign_in(), JPEG)
         self.assertEqual(Account.objects.get(username="otherangler").profile_picture, "")
 
+
+
+def angler_url(username, action=""):
+    return f"/api/accounts/anglers/{username}/" + (f"{action}/" if action else "")
+
+
+class FollowTestCase(AccountsTestCase):
+    """Two anglers: Alex (fishfan2024) and Jordan (otherangler)."""
+
+    def setUp(self):
+        self.register()
+        self.register(email="other@example.com", username="otherangler", firstName="Jordan")
+        self.alex = self.sign_in("fishfan2024")
+        self.jordan = self.sign_in("otherangler")
+
+    def sign_in(self, username):
+        return self.post(SIGN_IN_URL, {"username": username, "password": "Fish!2024"}).json()["token"]
+
+    def get_as(self, token, url):
+        return self.client.get(url, headers={"Authorization": f"Bearer {token}"})
+
+    def post_as(self, token, url, body=None):
+        return self.client.post(
+            url,
+            data=json.dumps(body or {}),
+            content_type="application/json",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    def search(self, token, text):
+        return self.client.get(SEARCH_URL, {"q": text}, headers={"Authorization": f"Bearer {token}"})
+
+    def follows(self):
+        # Every follow in the database, as (follower, following).
+        return [(link.follower.username, link.following.username) for link in Follow.objects.all()]
+
+
+class FollowUsersTests(FollowTestCase):
+    """User Story 3.1 - Follow Users"""
+
+    def test_ac1_following_a_public_account_needs_no_approval(self):
+        response = self.post_as(self.alex, angler_url("otherangler", "follow"))
+
+        self.assertEqual(response.status_code, 200)
+        angler = response.json()["angler"]
+        self.assertEqual(angler["followStatus"], "following")
+        self.assertEqual(angler["followers"], 1)
+        self.assertEqual(self.follows(), [("fishfan2024", "otherangler")])
+
+    def test_ac2_unfollowing_stops_following(self):
+        self.post_as(self.alex, angler_url("otherangler", "follow"))
+
+        response = self.post_as(self.alex, angler_url("otherangler", "unfollow"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["angler"]["followStatus"], "none")
+        self.assertEqual(response.json()["angler"]["followers"], 0)
+        self.assertEqual(self.follows(), [])
+
+    def test_following_twice_saves_one_follow(self):
+        self.post_as(self.alex, angler_url("otherangler", "follow"))
+        self.post_as(self.alex, angler_url("otherangler", "follow"))
+        self.assertEqual(self.follows(), [("fishfan2024", "otherangler")])
+
+    def test_a_user_cannot_follow_themselves(self):
+        response = self.post_as(self.alex, angler_url("fishfan2024", "follow"))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.follows(), [])
+
+    def test_an_unknown_angler_is_not_found(self):
+        self.assertEqual(self.get_as(self.alex, angler_url("nobodyhere")).status_code, 404)
+        self.assertEqual(self.post_as(self.alex, angler_url("nobodyhere", "follow")).status_code, 404)
+
+    def test_following_needs_someone_signed_in(self):
+        for bad_token in ["", "fishfan2024", f"{self.alex}x"]:
+            with self.subTest(token=bad_token):
+                self.assertEqual(self.post_as(bad_token, angler_url("otherangler", "follow")).status_code, 401)
+                self.assertEqual(self.post_as(bad_token, angler_url("otherangler", "unfollow")).status_code, 401)
+                self.assertEqual(self.get_as(bad_token, angler_url("otherangler")).status_code, 401)
+                self.assertEqual(self.search(bad_token, "angler").status_code, 401)
+        self.assertEqual(self.follows(), [])
+
+    def test_the_profile_shows_follower_counts_and_no_email(self):
+        self.post_as(self.alex, angler_url("otherangler", "follow"))
+
+        jordan = self.get_as(self.alex, angler_url("otherangler")).json()["angler"]
+        self.assertEqual((jordan["followers"], jordan["following"]), (1, 0))
+        self.assertEqual(jordan["followStatus"], "following")
+        self.assertNotIn("email", jordan)
+
+        alex = self.get_as(self.jordan, angler_url("fishfan2024")).json()["angler"]
+        self.assertEqual((alex["followers"], alex["following"]), (0, 1))
+        self.assertEqual(alex["followStatus"], "none")
+
+    def test_search_finds_other_anglers_but_not_yourself(self):
+        found = self.search(self.jordan, "FAN20").json()["anglers"]
+        self.assertEqual(found, [{"username": "fishfan2024", "firstName": "Alex", "lastName": "Rivera"}])
+
+        self.assertEqual(self.search(self.alex, "fishfan").json()["anglers"], [])
+
+    def test_search_needs_at_least_3_letters(self):
+        for text in ["", "fi", "  f  "]:
+            with self.subTest(text=text):
+                self.assertEqual(self.search(self.jordan, text).json()["anglers"], [])
