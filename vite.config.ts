@@ -2,6 +2,7 @@
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { VitePWA } from 'vite-plugin-pwa'
 import path from 'node:path'
 
 import siteConfiguration from './.figma/make/site.json'
@@ -25,6 +26,31 @@ react(),
       figmaErrorOverlayReplay(),
       figmaReactRefreshBoundaryFallback(),
       figmaMakeKitPlugin({ storiesGlob: '/src/**/*.stories.{ts,tsx,js,jsx}' }),
+      // Makes FishLens an installable app that opens without internet: the
+      // service worker saves the app's files and the offline fish model
+      // (public/model/) on the device.
+      VitePWA({
+        registerType: 'autoUpdate',
+        manifest: {
+          name: 'FishLens',
+          short_name: 'FishLens',
+          description: 'A field guide app for Long Island anglers.',
+          theme_color: '#193e3b',
+          background_color: '#f7f1e2',
+          display: 'standalone',
+          start_url: '/',
+          icons: [
+            { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+            { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+            { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
+        },
+        workbox: {
+          globPatterns: ['**/*.{js,css,html,svg,png,json,bin}'],
+          // The model's weights.bin is 2.2 MB, over the 2 MB default.
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        },
+      }),
     ],
     resolve: {
       alias: {

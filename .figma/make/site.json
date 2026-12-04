@@ -1,4 +1,5 @@
 {
+  "title": "FishLens",
   "description": "Designed for anglers, this app offers a secure platform for users to create accounts, access personalized features, and manage their fishing resources.",
   "robots": {
     "index": false
@@ -6,5 +7,8 @@
   "accessibility": {
     "addBypassLinks": false,
     "ignoreReducedMotion": false
+  },
+  "icons": {
+    "icon": "/favicon.svg"
   }
 }
