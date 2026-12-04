@@ -74,3 +74,10 @@
   color: #55706b;
   font-size: 15px;
 }
+
+/* Photo tip under the title: the model does best on side views of the whole fish. */
+.identify-tip {
+  font-size: 0.9rem;
+  font-style: italic;
+  opacity: 0.8;
+}
