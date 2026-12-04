@@ -261,3 +261,15 @@
     max-width: 88%;
   }
 }
+
+/* User Story 6.3: which identified fish the chat is about */
+.chat-about {
+  max-width: 760px;
+  margin: 0 auto 8px;
+  color: #5b6770;
+  font-size: 0.875rem;
+}
+
+.chat-about strong {
+  color: #0b3a53;
+}

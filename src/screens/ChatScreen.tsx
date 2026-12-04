@@ -6,7 +6,9 @@ import "./ChatScreen.css";
 type Message = { from: "user" | "assistant"; text: string; error?: boolean };
 
 // User Story 6.2 - Ask the AI Assistant About Fish. Only signed-in users can see it.
-export default function ChatScreen({ onBack }: { onBack: () => void }) {
+// User Story 6.3 - Ask About an Identified Fish: opened from Identify a Fish, the
+// chat is about that fish, and every question is sent with its name.
+export default function ChatScreen({ onBack, fish }: { onBack: () => void; fish?: string }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [question, setQuestion] = useState("");
   const [waiting, setWaiting] = useState(false);
@@ -26,7 +28,7 @@ export default function ChatScreen({ onBack }: { onBack: () => void }) {
     setQuestion("");
     setWaiting(true);
 
-    const reply = await askAssistant(text);
+    const reply = await askAssistant(text, fish); // 6.3 AC1
     setMessages((current) => [
       ...current,
       "answer" in reply
@@ -59,11 +61,20 @@ export default function ChatScreen({ onBack }: { onBack: () => void }) {
             {messages.length === 0 && (
               <div className="chat-welcome">
                 <div className="title-rule" />
-                <h1>Ask about fish</h1>
-                <p>
-                  Ask about Long Island fish: what a species looks like, where to find it, or what
-                  bait to use.
-                </p>
+                {fish ? (
+                  <>
+                    <h1>Ask about the {fish}</h1>
+                    <p>Ask where to catch it, what bait to use, or what it looks like.</p>
+                  </>
+                ) : (
+                  <>
+                    <h1>Ask about fish</h1>
+                    <p>
+                      Ask about Long Island fish: what a species looks like, where to find it, or what
+                      bait to use.
+                    </p>
+                  </>
+                )}
               </div>
             )}
 
@@ -91,6 +102,11 @@ export default function ChatScreen({ onBack }: { onBack: () => void }) {
         </div>
 
         <form className="chat-composer" onSubmit={send}>
+          {fish && (
+            <p className="chat-about">
+              Asking about: <strong>{fish}</strong>
+            </p>
+          )}
           <div className="chat-input-box">
             <label className="chat-label" htmlFor="chat-question">
               Your question
@@ -98,7 +114,11 @@ export default function ChatScreen({ onBack }: { onBack: () => void }) {
             <textarea
               id="chat-question"
               rows={1}
-              placeholder="Ask about a fish, where to catch it, or what bait to use…"
+              placeholder={
+                fish
+                  ? `Ask about the ${fish}: where to catch it, what bait to use…`
+                  : "Ask about a fish, where to catch it, or what bait to use…"
+              }
               value={question}
               maxLength={MAX_QUESTION_LENGTH}
               onChange={(event) => setQuestion(event.target.value)}

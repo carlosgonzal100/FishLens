@@ -8,12 +8,15 @@ import "./IdentifyFishScreen.css";
 // User Story 6.1 - Identify a Fish Using a Photo. Only signed-in users can see it.
 // The user takes a photo with the camera or chooses one from the device, submits
 // it, and gets one result. Picking a new photo replaces the old one.
+// User Story 6.3: from the result, the user can ask the AI assistant about that fish.
 export default function IdentifyFishScreen({
   onBack,
   onOpenFish,
+  onAskAbout,
 }: {
   onBack: () => void;
   onOpenFish: (slug: string) => void;
+  onAskAbout: (fish: string) => void;
 }) {
   const cameraInput = useRef<HTMLInputElement>(null);
   const chooseInput = useRef<HTMLInputElement>(null);
@@ -120,7 +123,7 @@ export default function IdentifyFishScreen({
             </div>
           )}
 
-          {result && <IdentificationResult result={result} onOpenFish={onOpenFish} />}
+          {result && <IdentificationResult result={result} onOpenFish={onOpenFish} onAskAbout={onAskAbout} />}
         </div>
       </section>
     </main>
@@ -130,10 +133,19 @@ export default function IdentifyFishScreen({
 function IdentificationResult({
   result,
   onOpenFish,
+  onAskAbout,
 }: {
   result: Identification;
   onOpenFish: (slug: string) => void;
+  onAskAbout: (fish: string) => void;
 }) {
+  // User Story 6.3: opens the AI assistant, already asking about this fish.
+  const askButton = (fish: string) => (
+    <button className="identify-button" type="button" onClick={() => onAskAbout(fish)}>
+      Ask the AI assistant about {fish}
+    </button>
+  );
+
   if (result.kind === "error") {
     return <p className="library-error" role="alert">{result.message}</p>;
   }
@@ -170,6 +182,7 @@ function IdentificationResult({
             See {result.name} in the Fish Library
           </button>
         )}
+        {askButton(result.name)}
       </div>
     );
   }
@@ -189,6 +202,7 @@ function IdentificationResult({
       ) : (
         <p className="identify-note">This species isn't in the Fish Library yet.</p>
       )}
+      {askButton(name)}
     </div>
   );
 }
