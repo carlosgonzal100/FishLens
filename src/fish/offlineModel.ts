@@ -12,7 +12,7 @@ import type * as TensorFlow from "@tensorflow/tfjs";
 const MODEL_URL = `${import.meta.env.BASE_URL}model/`;
 
 // Below this, the app says the fish couldn't be identified. On the test photos,
-// the model answered 75% of them at this level and was right on 77% of those.
+// the model answered 73% of them at this level and was right on 78% of those.
 export const OFFLINE_MIN_CONFIDENCE = 0.9;
 
 type LoadedModel = { tf: typeof TensorFlow; model: TensorFlow.LayersModel; labels: string[]; size: number };
@@ -71,7 +71,12 @@ export async function identifyOffline(photo: string): Promise<{ slug: string; co
       [0],
       [size, size],
     );
-    return (model.predict(square.div(127.5).sub(1)) as TensorFlow.Tensor).dataSync();
+    // The photo is checked twice, as taken and mirrored (a fish facing left is
+    // the same fish facing right), and the two answers are averaged. On the test
+    // photos this gave fewer wrong answers (19 instead of 21) at the same cutoff.
+    const both = tf.concat([square, tf.image.flipLeftRight(square)]);
+    const [taken, mirrored] = (model.predict(both.div(127.5).sub(1)) as TensorFlow.Tensor).arraySync() as number[][];
+    return taken.map((score, i) => (score + mirrored[i]) / 2);
   });
 
   const best = scores.indexOf(Math.max(...scores));
