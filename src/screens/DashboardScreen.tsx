@@ -18,6 +18,7 @@ export default function DashboardScreen({
   onOpenLibrary,
   onIdentifyFish,
   onFindAnglers,
+  onTimeline,
 }: {
   onSignOut: () => void;
   onViewProfile: () => void;
@@ -25,6 +26,7 @@ export default function DashboardScreen({
   onOpenLibrary: () => void;
   onIdentifyFish: () => void;
   onFindAnglers: () => void;
+  onTimeline: () => void;
 }) {
   const [now, setNow] = useState(() => new Date());
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -125,6 +127,7 @@ export default function DashboardScreen({
               <span className="dashboard-action-text">Get bait and location tips</span>
             </button>
 
+            <button className="dashboard-action" type="button" onClick={onTimeline}><strong>Following timeline</strong><span className="dashboard-action-text">Recent catches from followed anglers</span></button>
             {/* User Stories 3.1 and 3.2: find and follow other anglers */}
             <button className="dashboard-action" type="button" onClick={onFindAnglers}>
               <span className="dashboard-action-icon">

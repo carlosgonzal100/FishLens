@@ -1,3 +1,4 @@
+import { FollowingTimeline } from "./components/CatchActivity";
 
 import { useEffect, useRef, useState } from "react";
 import { clearLoadedAccount, loadSignedInAccount, revokeSession } from "./auth/accounts";
@@ -34,7 +35,8 @@ type Screen =
   | "fish-library"
   | "identify-fish"
   | "find-anglers"
-  | "angler-profile";
+  | "angler-profile"
+  | "following-timeline";
 
 // Screens that only signed-in users may see.
 const PROTECTED_SCREENS: Screen[] = [
@@ -48,6 +50,7 @@ const PROTECTED_SCREENS: Screen[] = [
   "identify-fish",
   "find-anglers",
   "angler-profile",
+  "following-timeline",
 ];
 
 export default function App() {
@@ -161,6 +164,7 @@ export default function App() {
             setScreen("fish-library");
           }}
           onIdentifyFish={() => setScreen("identify-fish")}
+          onTimeline={() => setScreen("following-timeline")}
           onFindAnglers={() => setScreen("find-anglers")}
         />
       );
@@ -185,6 +189,9 @@ export default function App() {
           }}
         />
       );
+
+    case "following-timeline":
+      return <FollowingTimeline onBack={() => setScreen("dashboard")} />;
 
     case "find-anglers":
       // User Story 3.1: find other anglers to follow

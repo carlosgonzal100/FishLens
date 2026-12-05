@@ -1,8 +1,10 @@
+import { RecordCatch, useCatchData } from "../components/CatchActivity";
+import type { Catch } from "../catches/catches";
 import { ChangeEvent, FormEvent, useRef, useState } from "react";
 import { loadAccounts, updateProfilePicture } from "../auth/accounts";
 import FollowRequests from "../components/FollowRequests";
 import { getCurrentProfile, getInitials, saveProfileName, type NameErrors } from "../profile/profile";
-import { loadCatches, summarizeCatches } from "../catches/catches";
+import { summarizeCatches } from "../catches/catches";
 import { checkImageFile, getCurrentPicture, resizeImage } from "../profile/profilePicture";
 import "./ProfileScreen.css";
 
@@ -44,6 +46,7 @@ export default function ProfileScreen({
   const chooseInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const profile = getCurrentProfile();
+  const catchData = useCatchData<{catches: Catch[]}>(profile ? "me/catches/" : "");
 
   // US 2.2: use a picture from the device or the camera as the profile picture
   const handlePicture = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -114,7 +117,7 @@ export default function ProfileScreen({
     );
   }
 
-  const catches = loadCatches(profile.username);
+  const catches = catchData.data?.catches ?? [];
   const summary = summarizeCatches(catches);
   const picture = getCurrentPicture();
 
@@ -262,6 +265,9 @@ export default function ProfileScreen({
           initiallyPrivate={loadAccounts().find((a) => a.username === profile.username)?.isPrivate ?? false}
         />
 
+        <RecordCatch onSaved={catchData.refresh} />
+        {catchData.error && <p role="alert">{catchData.error}</p>}
+        {!catchData.data && !catchData.error && <p>Loading catches…</p>}
         <div className="profile-tabs" role="tablist" aria-label="Profile sections">
           <button
             type="button"
@@ -285,7 +291,7 @@ export default function ProfileScreen({
           </button>
         </div>
 
-        {tab === "summary" ? (
+        {!catchData.data ? null : tab === "summary" ? (
           // AC: fishing summary with number of fish caught and biggest fish
           <div
             role="tabpanel"

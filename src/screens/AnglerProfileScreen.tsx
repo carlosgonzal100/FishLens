@@ -1,3 +1,4 @@
+import { AnglerActivity } from "../components/CatchActivity";
 import { useEffect, useState } from "react";
 import { getInitials } from "../profile/profile";
 import {
@@ -131,13 +132,7 @@ export default function AnglerProfileScreen({ username, onBack }: { username: st
         {errorMessage}
 
         {angler.canViewActivity ? (
-          // US 3.2 AC3: followers of a private account can see its fishing activity.
-          // Catches aren't saved on the server yet, so there's nothing to list here
-          // until the following timeline (User Story 3.3).
-          <section className="social-activity" aria-labelledby="angler-activity-title">
-            <h2 id="angler-activity-title">Fishing activity</h2>
-            <p className="profile-empty">@{angler.username} hasn't shared any catches yet.</p>
-          </section>
+          <AnglerActivity key={angler.username} username={angler.username} />
         ) : (
           <p className="profile-empty">
             This account is private. Only approved followers can see @{angler.username}'s catches.
