@@ -5,12 +5,11 @@ from io import StringIO
 from unittest import mock
 
 import httpx2
-from django.core import signing
 from django.core.management import call_command
 from django.test import TestCase
 
 from accounts.models import Account
-from accounts.views import TOKEN_SALT
+from accounts.session_security import issue_session
 
 from . import identify_service
 from .models import FishSpecies
@@ -22,14 +21,14 @@ class FishTestCase(TestCase):
     """A signed-in account and two fish, shared by the 5.1 and 6.1 tests."""
 
     def setUp(self):
-        Account.objects.create(
+        account = Account.objects.create(
             first_name="Alex",
             last_name="Rivera",
             email="angler@example.com",
             username="fishfan2024",
             password="not-used-in-these-tests",
         )
-        self.token = signing.dumps("fishfan2024", salt=TOKEN_SALT)
+        self.token = issue_session(account)
 
         FishSpecies.objects.create(
             slug="striped-bass",

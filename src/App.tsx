@@ -1,7 +1,7 @@
 
 import { useEffect, useRef, useState } from "react";
-import { loadSignedInAccount } from "./auth/accounts";
-import { endSession, isSignedIn } from "./auth/session";
+import { clearLoadedAccount, loadSignedInAccount, revokeSession } from "./auth/accounts";
+import { endSession, getSessionToken, isSignedIn } from "./auth/session";
 import { saveFishLibraryForOffline } from "./fish/fishDatabase";
 import { preloadOfflineModel } from "./fish/offlineModel";
 import SplashScreen from "./screens/SplashScreen";
@@ -16,6 +16,7 @@ import DeleteAccountScreen from "./screens/DeleteAccountScreen";
 import ChatScreen from "./screens/ChatScreen";
 import FishLibraryScreen from "./screens/FishLibraryScreen";
 import IdentifyFishScreen from "./screens/IdentifyFishScreen";
+
 import FindAnglersScreen from "./screens/FindAnglersScreen";
 import AnglerProfileScreen from "./screens/AnglerProfileScreen";
 
@@ -53,6 +54,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("splash");
   // User Story 6.1: the identified fish the library opens to, if any.
   const [libraryFish, setLibraryFish] = useState<string | undefined>();
+
   // User Stories 3.1 and 3.2: the username of the angler whose profile is open.
   const [anglerUsername, setAnglerUsername] = useState("");
   // User Story 6.3: the identified fish the AI assistant is asked about, if any.
@@ -63,6 +65,24 @@ export default function App() {
   useEffect(() => {
     preloadOfflineModel();
   }, []);
+
+  const signingOut = useRef(false);
+  const [signOutWarning, setSignOutWarning] = useState("");
+
+  async function handleSignOut() {
+    if (signingOut.current || !isSignedIn()) return;
+    signingOut.current = true;
+    const token = getSessionToken();
+    // Clear local access immediately, even if the server is unreachable.
+    endSession();
+    clearLoadedAccount();
+    setSignOutWarning("");
+    setScreen("sign-in");
+    signingOut.current = false;
+    if (token && !(await revokeSession(token)) && !isSignedIn()) {
+      setSignOutWarning("Signed out on this device, but server session revocation could not be confirmed. The old session may remain valid until it expires.");
+    }
+  }
 
   // When the app opens: show the splash, then go to the dashboard if already
   // signed in (US 1.1), otherwise to the starter screen. A saved token the
@@ -109,10 +129,13 @@ export default function App() {
 
     case "sign-in":
       return (
-        <SignInScreen
-          onBack={() => setScreen("starter")}
-          onSuccess={() => setScreen("dashboard")}
-        />
+        <>
+          {signOutWarning && <p role="alert">{signOutWarning}</p>}
+          <SignInScreen
+            onBack={() => { setSignOutWarning(""); setScreen("starter"); }}
+            onSuccess={() => { setSignOutWarning(""); setScreen("dashboard"); }}
+          />
+        </>
       );
 
     case "register":
@@ -122,18 +145,17 @@ export default function App() {
       return (
         <DashboardScreen
           onViewProfile={async () => {
-            await loadSignedInAccount();
+            const result = await loadSignedInAccount();
+            if (!isSignedIn()) { clearLoadedAccount(); return; }
+            if (result === "rejected") {
+              endSession();
+              setScreen("sign-in");
+              return;
+            }
             setScreen("profile");
           }}
-          onSignOut={() => {
-            // US 1.4: sign out and return to the sign-in screen
-            endSession();
-            setScreen("sign-in");
-          }}
-          onOpenChat={() => {
-            setChatFish(undefined); // the chat from the dashboard isn't about one fish
-            setScreen("chat");
-          }}
+          onSignOut={handleSignOut}
+          onOpenChat={() => { setChatFish(undefined); setScreen("chat"); }}
           onOpenLibrary={() => {
             setLibraryFish(undefined);
             setScreen("fish-library");
@@ -204,10 +226,10 @@ export default function App() {
       return <AuthenticationSettings onBack={() => setScreen("profile")} />;
 
     case "sensitive-account":
-      return <SensitiveAccountScreen onBack={() => setScreen("profile")} />;
+      return <SensitiveAccountScreen onBack={() => setScreen("profile")} onPasswordChanged={() => { endSession(); clearLoadedAccount(); setScreen("sign-in"); }} />;
     
     case "delete-account":
-       return  <DeleteAccountScreen onBack={() => setScreen("profile")} />;
+       return  <DeleteAccountScreen onBack={() => setScreen("profile")} onDeleted={() => { endSession(); clearLoadedAccount(); setSignOutWarning(""); setScreen("sign-in"); }} />;
 
     default:
       return <StarterScreen onSignIn={() => setScreen("sign-in")} onRegister={() => setScreen("register")} />;
