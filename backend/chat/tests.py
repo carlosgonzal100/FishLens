@@ -8,11 +8,10 @@ from unittest import mock
 
 import anthropic
 import httpx2
-from django.core import signing
 from django.test import TestCase
 
 from accounts.models import Account
-from accounts.views import TOKEN_SALT
+from accounts.session_security import issue_session
 
 from . import fish_chat_service
 from .fish_chat_service import FALLBACK_ANSWER, MAX_QUESTION_CHARS, PROMPTS_DIR
@@ -45,14 +44,14 @@ class ChatTestCase(TestCase):
         settings.start()
         self.addCleanup(settings.stop)
 
-        Account.objects.create(
+        account = Account.objects.create(
             first_name="Alex",
             last_name="Rivera",
             email="angler@example.com",
             username="fishfan2024",
             password="not-used-in-these-tests",
         )
-        self.token = signing.dumps("fishfan2024", salt=TOKEN_SALT)
+        self.token = issue_session(account)
 
         self.sent = []  # every request the fake Claude received
         self.fake_claude(claude_reply("Fluke are found on sandy bottoms in the South Shore bays."))

@@ -14,7 +14,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { endSession, isSignedIn, saveSessionToken, startSession } from "./auth/session";
+import { endSession, getSessionToken, isSignedIn, saveSessionToken, startSession } from "./auth/session";
 import { validateName } from "./auth/validation";
 import { MAX_UPLOAD_BYTES, checkImageFile } from "./profile/profilePicture";
 
@@ -137,6 +137,12 @@ let user: UserEvent;
 // The accounts the fake backend has saved, like the accounts collection in the database.
 type ServerAccount = RegistrationValues & { isPrivate?: boolean };
 let serverAccounts: ServerAccount[] = [];
+let serverSessions = new Map<string, string>();
+let signOutRequests = 0;
+let signOutUnavailable = false;
+let sessionSequence = 0;
+
+
 
 // Who follows whom in the fake database, like the follows collection (User Stories 3.1 and 3.2).
 type ServerFollow = { follower: string; following: string; status: "requested" | "accepted" };
@@ -185,10 +191,18 @@ let identifyReply: unknown;
 async function fakeBackend(url: string, options: RequestInit) {
   const reply = (status: number, body: unknown) => ({ status, json: async () => body });
 
+  if (url.endsWith("/sign-out/")) {
+    signOutRequests++;
+    if (signOutUnavailable) throw new Error("offline");
+    const header = (options.headers as Record<string, string>).Authorization;
+    serverSessions.delete(header);
+    return reply(200, { message: "Signed out." });
+  }
+
   // User Story 6.1: only signed-in users can identify a fish.
   if (url.endsWith("/api/fish/identify/")) {
     const header = (options.headers as Record<string, string>).Authorization;
-    const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
     if (!account) return reply(401, { errors: { form: "Please sign in again." } });
     identifyPhotos.push(JSON.parse(String(options.body)).photo);
     return reply(200, identifyReply);
@@ -198,7 +212,7 @@ async function fakeBackend(url: string, options: RequestInit) {
   // real backend, the list is alphabetical.
   if (url.includes("/api/fish/")) {
     const header = (options.headers as Record<string, string>).Authorization;
-    const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
     if (!account) return reply(401, { errors: { form: "Please sign in again." } });
     const slug = url.split("/api/fish/")[1].replace("/", "");
     if (!slug) {
@@ -214,7 +228,7 @@ async function fakeBackend(url: string, options: RequestInit) {
   // User Story 6.2: only signed-in users can ask the assistant.
   if (url.endsWith("/api/chat/ask/")) {
     const header = (options.headers as Record<string, string>).Authorization;
-    const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
     if (!account) return reply(401, { errors: { form: "Please sign in again." } });
     const { question, fish } = JSON.parse(String(options.body));
     chatQuestions.push(question);
@@ -230,21 +244,21 @@ async function fakeBackend(url: string, options: RequestInit) {
     accountsPath === "me/privacy/"
   ) {
     const header = (options.headers as Record<string, string>).Authorization;
-    const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
     if (!account) return reply(401, { errors: { form: "Please sign in again." } });
     return fakeFollowBackend(accountsPath, options, account);
   }
 
   if (url.endsWith("/me/")) {
     const header = (options.headers as Record<string, string>).Authorization;
-    const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
     return account ? reply(200, { account }) : reply(401, { errors: { form: "Please sign in again." } });
   }
 
   // User Story 2.3: the token decides whose name changes.
   if (url.endsWith("/me/name/")) {
     const header = (options.headers as Record<string, string>).Authorization;
-    const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
     if (!account) return reply(401, { errors: { form: "Please sign in again." } });
     const { firstName, lastName } = JSON.parse(String(options.body));
     account.firstName = firstName;
@@ -255,7 +269,7 @@ async function fakeBackend(url: string, options: RequestInit) {
   // User Story 2.2: the token decides whose picture changes.
   if (url.endsWith("/me/picture/")) {
     const header = (options.headers as Record<string, string>).Authorization;
-    const account = serverAccounts.find((saved) => header === `Bearer fake-token-${saved.username}`);
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
     if (!account) return reply(401, { errors: { form: "Please sign in again." } });
     Object.assign(account, { profilePicture: JSON.parse(String(options.body)).picture });
     return reply(200, { account });
@@ -282,9 +296,10 @@ async function fakeBackend(url: string, options: RequestInit) {
   const matches = serverAccounts.some(
     (saved) => saved.username === values.username && saved.password === values.password,
   );
-  return matches
-    ? reply(200, { token: `fake-token-${values.username}` })
-    : reply(401, { errors: { form: "Incorrect username or password" } });
+  if (!matches) return reply(401, { errors: { form: "Incorrect username or password" } });
+  const token = `fake-token-${++sessionSequence}`;
+  serverSessions.set(`Bearer ${token}`, values.username);
+  return reply(200, { token });
 }
 
 // What one angler sees in a list (a search result or a follow request).
@@ -361,6 +376,10 @@ beforeEach(() => {
   localStorage.clear(); // each test starts with no one signed in
   serverAccounts = []; // and no accounts
   serverFollows = []; // and no one following anyone
+  serverSessions.clear();
+  signOutRequests = 0;
+  signOutUnavailable = false;
+  sessionSequence = 0;
   chatQuestions = [];
   chatFish = [];
   chatAnswer = (question) => `Fake answer to: ${question}`;
@@ -842,6 +861,31 @@ describe("INTEGRATION TESTS: User Story 2.3 - Edit Profile Information", () => {
 
     expect(screen.getByRole("heading", { name: /alex rivera/i })).toBeInTheDocument();
     expect(serverAccounts[0]).toMatchObject({ firstName: "Alex", lastName: "Rivera" });
+  });
+});
+
+describe("INTEGRATION TESTS: server session revocation", () => {
+  it("revokes only the current session and rejects reuse", async () => {
+    await signInThroughApp();
+    const token = getSessionToken();
+    expect(token).toBeTruthy();
+    serverSessions.set("Bearer independent-session", VALID_ACCOUNT.username);
+    await signOut();
+    await waitFor(() => expect(signOutRequests).toBe(1));
+    expect(serverSessions.has(`Bearer ${token}`)).toBe(false);
+    expect(serverSessions.has("Bearer independent-session")).toBe(true);
+    expect(getSessionToken()).toBeNull();
+    const response = await fakeBackend("/me/", { headers: { Authorization: `Bearer ${token}` } });
+    expect(response.status).toBe(401);
+  });
+
+  it("clears local access and warns when revocation cannot be confirmed", async () => {
+    await signInThroughApp();
+    signOutUnavailable = true;
+    await signOut();
+    expect(await screen.findByText(/server session revocation could not be confirmed/i)).toBeInTheDocument();
+    expect(getSessionToken()).toBeNull();
+    expect(isSignedIn()).toBe(false);
   });
 });
 

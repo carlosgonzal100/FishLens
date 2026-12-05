@@ -1,0 +1,4 @@
+.catch-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.catch-comparison > section { min-width: 0; overflow-wrap: anywhere; }
+.catch-comparison .catch-item { flex-wrap: wrap; }
+@media (max-width: 480px) { .catch-comparison { grid-template-columns: 1fr; } }

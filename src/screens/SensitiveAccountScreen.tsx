@@ -1,91 +1,47 @@
-import { FormEvent, useState } from "react";
-import { getSignedInUsername } from "../auth/session";
-import { loadAccounts } from "../auth/accounts";
+import { useState, useRef, type FormEvent } from "react";
+import { getSessionToken, startSession } from "../auth/session";
+import { loadAccounts, sensitiveChange, type EnrollmentProof } from "../auth/accounts";
+import IdentityVerificationModal from "../IdentityVerificationModal";
+import "../authentication-settings.css";
 import "./SensitiveAccountScreen.css";
 
-type ChangeType = "username" | "email" | "password";
-type Step = "choose" | "verify" | "edit";
-
-// Frontend-only workflow. Identity checks and mutations MUST be enforced by a backend.
-export default function SensitiveAccountScreen({ onBack }: { onBack: () => void }) {
-  const [kind, setKind] = useState<ChangeType>("username");
-  const [step, setStep] = useState<Step>("choose");
-  const [value, setValue] = useState("");
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const username = getSignedInUsername();
-  const account = loadAccounts().find(a => a.username === username);
-
-  function begin(next: ChangeType) {
-    setKind(next);
-    setValue("");
-    setError("");
-    setNotice("");
-    setStep("verify");
+type Kind = "username" | "email" | "password";
+export default function SensitiveAccountScreen({onBack,onPasswordChanged}: {onBack:()=>void;onPasswordChanged:()=>void}) {
+  const [kind,setKind]=useState<Kind>("username"), [value,setValue]=useState(""), [code,setCode]=useState("");
+  const [step,setStep]=useState<"choose"|"edit"|"verify"|"pending">("choose");
+  const [error,setError]=useState(""), [notice,setNotice]=useState(""), [busy,setBusy]=useState(false);
+  const lock=useRef(false);
+  const token=getSessionToken();
+  const account=loadAccounts()[0];
+  function reset(){setStep("choose");setValue("");setCode("");setError("");}
+  function begin(k:Kind){reset();setNotice("");setKind(k);setStep("edit");}
+  function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setError("");
+    const v=kind==="password"?value:value.trim().toLowerCase();
+    if(kind==="username"&&(v.length<8||v.length>16)){setError("Username must contain 8–16 characters.");return;}
+    if(kind==="email"&&(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)||v.length>254)){setError("Enter a valid email address.");return;}
+    if(kind==="password"&&(v.length<8||v.length>256||!/\p{L}/u.test(v)||!/[0-9]/.test(v)||!(/[^\p{L}\p{N}\s]/u.test(v)))){setError("Password needs 8–256 characters, a letter, a number and a special character.");return;}
+    setValue(v);setStep("verify");
   }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    setNotice("");
-    const normalized = value.trim().toLocaleLowerCase();
-    if (kind === "username") {
-      if (value.trim().length < 8 || value.trim().length > 16) {
-        setError("Username must contain 8–16 characters."); return;
-      }
-      if (loadAccounts().some(a => a.username === normalized && a.username !== username)) {
-        setError("This username is already used in this browser."); return;
-      }
-      setNotice("Username format is valid. Server-side availability and identity verification are required before it can be changed.");
-    } else if (kind === "email") {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
-        setError("Enter a valid email address."); return;
-      }
-      if (loadAccounts().some(a => a.email === normalized)) {
-        setError("This email is already used in this browser."); return;
-      }
-      setNotice("Email format is valid. A backend must verify identity, confirm availability, and send verification to the new address. Your current email remains active until that verification succeeds.");
-    } else {
-      if (value.length < 8 || !/\p{L}/u.test(value) || !/\d/.test(value) || !/[^\p{L}\d\s]/u.test(value)) {
-        setError("Password needs at least 8 characters, one letter, one number, and one special character."); return;
-      }
-      setNotice("Password format is valid. A backend must verify your identity and securely change the password.");
-    }
+  async function complete(proof:EnrollmentProof){if(!token||lock.current)return;lock.current=true;setBusy(true);setError("");
+    try{const result=await sensitiveChange(token,kind==="email"?"email/request":kind,{value,authorization:proof.authorization});
+      if(getSessionToken()!==token)return;
+      if(kind==="password"){reset();onPasswordChanged();return;}
+      if(kind==="email"){setStep("pending");setNotice("Code sent to the new email. Your old email remains active.");}
+      else{if(result.account)startSession(result.account.username);reset();setNotice("Username changed.");}
+    }catch(e){setError(e instanceof Error?e.message:"Request failed");setStep("edit");if(kind==="password")setValue("");}
+    finally{lock.current=false;setBusy(false);}
   }
-
-  return (
-    <main className="sensitive-screen">
-      <section className="sensitive-card">
-        <button type="button" className="sensitive-link" onClick={onBack}>← Back to profile</button>
-        <h1>Manage sensitive account information</h1>
-        <p className="sensitive-note" role="status">Frontend preview only. No identity verification, email delivery, or account changes occur on this screen.</p>
-        {!account ? <p role="alert">Your signed-in account could not be loaded.</p> : <>
-          <p><strong>Current username:</strong> {account.username}</p>
-          <p><strong>Active email:</strong> {account.email}</p>
-          <div className="sensitive-actions">
-            <button type="button" onClick={() => begin("username")}>Change username</button>
-            <button type="button" onClick={() => begin("email")}>Change email</button>
-            <button type="button" onClick={() => begin("password")}>Change password</button>
-          </div>
-          {step === "verify" && <div className="sensitive-panel">
-            <h2>Verify identity before changing {kind}</h2>
-            <p>Verification must follow your current authentication trust level. This requires the authentication backend and cannot be completed in this preview.</p>
-            <button type="button" onClick={() => setStep("edit")}>Preview form (no verification)</button>
-            <button type="button" className="sensitive-link" onClick={() => setStep("choose")}>Cancel</button>
-          </div>}
-          {step === "edit" && <form className="sensitive-panel" onSubmit={submit} noValidate>
-            <h2>Preview: change {kind}</h2>
-            <p className="sensitive-note">This form only validates input locally. Submitting cannot update your account.</p>
-            <label htmlFor="sensitive-value">{kind === "username" ? "New username" : kind === "email" ? "New email" : "New password"}</label>
-            <input id="sensitive-value" type={kind === "password" ? "password" : kind === "email" ? "email" : "text"} autoComplete={kind === "password" ? "new-password" : kind === "email" ? "email" : "username"} value={value} onChange={e => { setValue(e.target.value); setError(""); setNotice(""); }} />
-            {kind === "email" && <p>Your current email ({account.email}) remains active until the new email is verified.</p>}
-            {error && <p role="alert" className="sensitive-error">{error}</p>}
-            {notice && <p role="status" className="sensitive-note">{notice}</p>}
-            <button type="submit">Validate {kind}</button>
-            <button type="button" className="sensitive-link" onClick={() => { setStep("choose"); setValue(""); setError(""); setNotice(""); }}>Cancel</button>
-          </form>}
-        </>}
-      </section>
-    </main>
-  );
+  async function confirm(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!token||lock.current)return;lock.current=true;setBusy(true);setError("");
+    try{await sensitiveChange(token,"email/verify",{code});if(getSessionToken()!==token)return;reset();setNotice("New email verified and activated.");}
+    catch(e){setError(e instanceof Error?e.message:"Verification failed");}finally{lock.current=false;setBusy(false);}}
+  return <main className="sensitive-screen"><section className="sensitive-card">
+    <button disabled={busy} className="sensitive-link" onClick={onBack}>← Back to profile</button><h1>Manage sensitive account information</h1>
+    {!account||!token?<p role="alert">Your signed-in account could not be loaded.</p>:<>
+      <p><strong>Current username:</strong> {account.username}</p><p><strong>Active email:</strong> {account.email}</p>
+      <div className="sensitive-actions">{(["username","email","password"] as Kind[]).map(k=><button key={k} disabled={busy||step==="verify"} onClick={()=>begin(k)}>Change {k}</button>)}</div>
+      {step==="edit"&&<form className="sensitive-panel" onSubmit={submit} noValidate><h2>Change {kind}</h2><label htmlFor="sensitive-value">New {kind}</label><input id="sensitive-value" type={kind==="password"?"password":kind==="email"?"email":"text"} autoComplete={kind==="password"?"new-password":kind} value={value} onChange={e=>setValue(e.target.value)}/><button disabled={busy}>Verify identity</button><button type="button" onClick={reset}>Cancel</button></form>}
+      {step==="verify"&&!busy&&<IdentityVerificationModal token={token} action={`change_${kind}`} payload={{value}} bootstrap={false} onComplete={p=>void complete(p)} onCancel={reset}/>}
+      {step==="pending"&&<form className="sensitive-panel" onSubmit={confirm}><h2>Verify new email</h2><p>Code sent to {value}. Your current email remains active.</p><label htmlFor="new-email-code">Verification code</label><input id="new-email-code" inputMode="numeric" maxLength={6} value={code} onChange={e=>setCode(e.target.value)}/><button disabled={busy||!/^\d{6}$/.test(code)}>Confirm email</button><button type="button" disabled={busy} onClick={reset}>Close</button></form>}
+      {busy&&<p role="status">Processing…</p>}{error&&<p role="alert" className="sensitive-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
+    </>}</section></main>;
 }
