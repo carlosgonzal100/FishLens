@@ -26,6 +26,25 @@ vi.mock("./profile/profilePicture", async (importOriginal) => ({
 }));
 const RESIZED_PICTURE = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
 
+// The same for the fish photo in User Story 6.1.
+vi.mock("./fish/identifyFish", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./fish/identifyFish")>()),
+  shrinkPhoto: async () => "data:image/jpeg;base64,/9j/4AAQSkZJRgAB",
+}));
+const SHRUNK_FISH_PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRgAB";
+
+// jsdom can't run the on-device model either, so its answer is faked. Each test
+// sets what the model "sees" in offlineGuess.
+let offlineGuess: () => Promise<{ slug: string; confidence: number } | null>;
+let modelPreloads = 0; // how many times the app started downloading the model
+vi.mock("./fish/offlineModel", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./fish/offlineModel")>()),
+  identifyOffline: async () => offlineGuess(),
+  preloadOfflineModel: () => {
+    modelPreloads += 1;
+  },
+}));
+
 // Typing into many fields takes longer than the default 5 second limit.
 vi.setConfig({ testTimeout: 30000 });
 
@@ -79,6 +98,16 @@ const UI = {
   fishList: /fish species/i,
   searchFish: /search fish/i,
   noMatch: /no fish match/i,
+  openIdentify: /identify a fish/i,
+  takeFishPhoto: /take a photo of a fish/i,
+  chooseFishPhoto: /choose a photo of a fish/i,
+  identify: /^identify fish$/i,
+  seeInLibrary: /see .* fish library/i,
+  notInLibrary: /isn't in the fish library/i,
+  couldNotIdentify: /couldn't identify/i,
+  identifyUnavailable: /isn't available/i,
+  offlineGuess: /offline guess/i,
+  canBeWrong: /can be wrong/i,
 };
 
 // Requirement messages are paragraphs. Looking only at paragraphs stops a test from
@@ -125,6 +154,12 @@ const BLUEFISH = {
 };
 const serverFish = [STRIPED_BASS, BLUEFISH];
 
+// The photos the fake identification received (User Story 6.1), and its reply, in the
+// same shape as the real backend's. Fishial itself is never called: backend/fish/tests.py
+// tests that part.
+let identifyPhotos: string[] = [];
+let identifyReply: unknown;
+
 // Stands in for the Django backend, so these tests run without a server or a database.
 async function fakeBackend(url: string, options: RequestInit) {
   const reply = (status: number, body: unknown) => ({ status, json: async () => body });
@@ -135,6 +170,15 @@ async function fakeBackend(url: string, options: RequestInit) {
     const header = (options.headers as Record<string, string>).Authorization;
     serverSessions.delete(header);
     return reply(200, { message: "Signed out." });
+  }
+
+  // User Story 6.1: only signed-in users can identify a fish.
+  if (url.endsWith("/api/fish/identify/")) {
+    const header = (options.headers as Record<string, string>).Authorization;
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
+    if (!account) return reply(401, { errors: { form: "Please sign in again." } });
+    identifyPhotos.push(JSON.parse(String(options.body)).photo);
+    return reply(200, identifyReply);
   }
 
   // User Story 5.1: only signed-in users can browse the fish database. Like the
@@ -226,6 +270,16 @@ beforeEach(() => {
   sessionSequence = 0;
   chatQuestions = [];
   chatAnswer = (question) => `Fake answer to: ${question}`;
+  identifyPhotos = [];
+  offlineGuess = async () => ({ slug: "striped-bass", confidence: 0.95 });
+  modelPreloads = 0;
+  identifyReply = {
+    identified: true,
+    scientificName: "Morone saxatilis",
+    accuracy: 0.94,
+    fish: { slug: "striped-bass", commonName: "Striped Bass" },
+    source: "fishial",
+  };
   vi.stubGlobal("fetch", fakeBackend);
   user = userEvent.setup();
 });
@@ -647,10 +701,10 @@ async function saveName(firstName: string, lastName: string) {
 describe("UNIT TESTS: name rule (User Stories 1.2 and 2.3)", () => {
   //Supports User Story 2.3 AC1: names of 3 to 20 letters, from any language, are allowed
   it("accepts names of 3 to 20 letters, including accented letters", () => {
-    for (const name of ["Ann", "Alexander", "José", "A".repeat(20)]) {
-      expect(validateName(name, "First name")).toBeNull();
-    }
-  });
+   for (const name of ["Ann", "Alexander", "Jos\u00E9", "A".repeat(20)]) {
+    expect(validateName(name, "First name")).toBeNull();
+  }
+});
 
   //Supports User Story 2.3 AC2: anything else breaks the rule, and the message says which name
   it("rejects names that are too short, too long, or have numbers, symbols, or spaces", () => {
@@ -893,6 +947,18 @@ describe("INTEGRATION TESTS: User Story 2.2 - Manage Profile Picture", () => {
   });
 });
 
+// The fish saved on the device for offline use (offline mode).
+const SAVED_LIBRARY_KEY = "fishlens-saved-fish-library";
+function savedFish(): string[] {
+  return Object.keys(JSON.parse(localStorage.getItem(SAVED_LIBRARY_KEY) ?? "{}").details ?? {}).sort();
+}
+
+// Waits until the app has saved the whole fish library on the device, which it
+// starts doing when the dashboard opens.
+async function waitForSavedLibrary() {
+  await waitFor(() => expect(savedFish()).toEqual(["bluefish", "striped-bass"]));
+}
+
 // Opens the fish library from the dashboard's library button.
 async function openLibrary() {
   await user.click(screen.getByRole("button", { name: UI.openLibrary }));
@@ -963,9 +1029,12 @@ describe("INTEGRATION TESTS: User Story 5.1 - Browse Fish Species", () => {
     await waitForDashboard();
   });
 
-  //The backend can't be reached. Expects an error message instead of a crash.
+  //The backend can't be reached and no copy is saved on the device. Expects an error
+  //message instead of a crash.
   it("shows an error message when the fish database can't be reached", async () => {
     await signInThroughApp();
+    await waitForSavedLibrary();
+    localStorage.removeItem(SAVED_LIBRARY_KEY);
     vi.stubGlobal("fetch", async () => {
       throw new Error("network down");
     });
@@ -1028,5 +1097,232 @@ describe("INTEGRATION TESTS: User Story 5.2 - Search for Fish Species", () => {
 
     expect(shownFish()).toEqual([]);
     expect(screen.getByText(UI.noMatch)).toBeInTheDocument();
+  });
+});
+
+describe("INTEGRATION TESTS: Offline mode - Fish Library", () => {
+  //Signs in, which saves the library on the device. Then the internet goes away. Expects
+  //the library and a fish that was never opened to still show.
+  it("the saved fish library can be browsed with no internet", async () => {
+    await signInThroughApp();
+    await waitForSavedLibrary();
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("no internet");
+    });
+
+    await openLibrary();
+    expect(shownFish()).toEqual(["Bluefish", "Striped Bass"]);
+
+    await user.click(screen.getByRole("button", { name: "Striped Bass" }));
+    expect(await screen.findByRole("heading", { name: "Striped Bass" })).toBeInTheDocument();
+    expect(screen.getByText(STRIPED_BASS.features)).toBeInTheDocument();
+  });
+});
+
+// Opens Identify a Fish from the dashboard, picks one photo, and submits it.
+async function identifyPhoto(label: RegExp = UI.takeFishPhoto) {
+  await user.click(screen.getByRole("button", { name: UI.openIdentify }));
+  pickFile(label, PHOTO);
+  await user.click(await screen.findByRole("button", { name: UI.identify }));
+}
+
+describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", () => {
+  //Opens Identify a Fish. Expects "Take photo" to open the device's back camera, and the
+  //picture taken to be shown, ready to submit.
+  //Supports User Story 6.1 AC1
+  it("AC1: the user can take a picture of the fish with the device camera", async () => {
+    await signInThroughApp();
+
+    await user.click(screen.getByRole("button", { name: UI.openIdentify }));
+    const camera = screen.getByLabelText(UI.takeFishPhoto);
+    expect(camera).toHaveAttribute("capture", "environment");
+    pickFile(UI.takeFishPhoto, PHOTO);
+
+    expect(await screen.findByRole("img", { name: /photo to identify/i })).toHaveAttribute("src", SHRUNK_FISH_PHOTO);
+    expect(screen.getByRole("button", { name: UI.identify })).toBeEnabled();
+  });
+
+  //Takes a photo and submits it. Expects exactly that one (shrunk) photo to be sent for
+  //identification. A photo chosen from the device works the same way.
+  //Supports User Story 6.1 AC2
+  it("AC2: a submitted picture is sent for identification", async () => {
+    await signInThroughApp();
+
+    await identifyPhoto();
+    await screen.findByRole("status");
+    expect(identifyPhotos).toEqual([SHRUNK_FISH_PHOTO]);
+
+    await user.click(screen.getByRole("button", { name: UI.backToDashboard }));
+    await identifyPhoto(UI.chooseFishPhoto);
+    await waitFor(() => expect(identifyPhotos).toEqual([SHRUNK_FISH_PHOTO, SHRUNK_FISH_PHOTO]));
+  });
+
+  //The (fake) AI identifies a striped bass. Expects its name to be shown, and its button to
+  //open the striped bass page in the fish library.
+  //Supports User Story 6.1 AC3
+  it("AC3: an identified fish shows its species, linked to the fish library", async () => {
+    await signInThroughApp();
+
+    await identifyPhoto();
+
+    const result = await screen.findByRole("status");
+    expect(within(result).getByRole("heading", { name: "Striped Bass" })).toBeInTheDocument();
+    expect(within(result).getByText("Morone saxatilis")).toBeInTheDocument();
+
+    await user.click(within(result).getByRole("button", { name: UI.seeInLibrary }));
+    expect(await screen.findByRole("heading", { name: "Striped Bass" })).toBeInTheDocument();
+    expect(await screen.findByText(STRIPED_BASS.features)).toBeInTheDocument();
+  });
+
+  //The (fake) AI identifies a species that isn't in the fish database. Expects its
+  //scientific name to be shown, with no link.
+  //Supports User Story 6.1 AC3
+  it("a species not in the fish library is shown without a link", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: true, scientificName: "Esox lucius", accuracy: 0.97, fish: null, source: "fishial" };
+
+    await identifyPhoto();
+
+    const result = await screen.findByRole("status");
+    expect(within(result).getByRole("heading", { name: "Esox lucius" })).toBeInTheDocument();
+    expect(within(result).getByText(UI.notInLibrary)).toBeInTheDocument();
+    expect(within(result).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  //The (fake) AI identifies a species that isn't in the fish database, and sends its
+  //common name. Expects both the common and scientific names, with no link.
+  //Supports User Story 6.1 AC3
+  it("a species not in the fish library shows its common and scientific names", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: true, scientificName: "Esox lucius", commonName: "Northern pike", accuracy: 0.97, fish: null, source: "fishial" };
+
+    await identifyPhoto();
+
+    const result = await screen.findByRole("status");
+    expect(within(result).getByRole("heading", { name: "Northern pike" })).toBeInTheDocument();
+    expect(within(result).getByText("Esox lucius")).toBeInTheDocument();
+    expect(within(result).getByText(UI.notInLibrary)).toBeInTheDocument();
+  });
+
+  //The (fake) AI can't identify the fish. Expects the user to be told so.
+  //Supports User Story 6.1 AC4
+  it("AC4: a fish that can't be identified is reported as not identified", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: false, source: "fishial" };
+
+    await identifyPhoto();
+
+    expect(await screen.findByRole("status")).toHaveTextContent(UI.couldNotIdentify);
+  });
+
+  //Fishial is down or out of credits, but the server can be reached. Expects the device's
+  //model to make a guess, labeled as one that can be wrong, linked to the fish library.
+  it("offline: when Fishial is unavailable, the device's model makes a guess", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: false, unavailable: true, source: "fallback" };
+
+    await identifyPhoto();
+
+    const result = await screen.findByRole("status");
+    expect(result).toHaveTextContent(UI.offlineGuess);
+    expect(result).toHaveTextContent(UI.canBeWrong);
+    expect(within(result).getByRole("heading", { name: "Striped Bass" })).toBeInTheDocument();
+
+    await user.click(within(result).getByRole("button", { name: UI.seeInLibrary }));
+    expect(await screen.findByText(STRIPED_BASS.features)).toBeInTheDocument();
+  });
+
+  //No internet at all, and the guessed fish isn't saved on the device. Expects the device's
+  //model to make a guess, with no link.
+  it("offline: with no internet, the device's model makes a guess without a link", async () => {
+    await signInThroughApp();
+    offlineGuess = async () => ({ slug: "black-sea-bass", confidence: 0.93 });
+    await user.click(screen.getByRole("button", { name: UI.openIdentify }));
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("no internet");
+    });
+
+    pickFile(UI.takeFishPhoto, PHOTO);
+    await user.click(await screen.findByRole("button", { name: UI.identify }));
+
+    const result = await screen.findByRole("status");
+    expect(result).toHaveTextContent(UI.offlineGuess);
+    expect(within(result).getByRole("heading", { name: "Black Sea Bass" })).toBeInTheDocument();
+    expect(within(result).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  //Opens the app. Expects the device's model to start downloading right away, so it's
+  //ready if the internet drops later.
+  it("offline: the app downloads the device's model when it opens", () => {
+    openApp();
+
+    expect(modelPreloads).toBe(1);
+  });
+
+  //No internet at all, and the guessed fish is in the saved library. Expects the guess to
+  //link to its page, which opens from the saved copy.
+  it("offline: with no internet, a guess links to the saved fish page", async () => {
+    await signInThroughApp();
+    await waitForSavedLibrary();
+    await user.click(screen.getByRole("button", { name: UI.openIdentify }));
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("no internet");
+    });
+
+    pickFile(UI.takeFishPhoto, PHOTO);
+    await user.click(await screen.findByRole("button", { name: UI.identify }));
+
+    const result = await screen.findByRole("status");
+    expect(result).toHaveTextContent(UI.offlineGuess);
+    await user.click(within(result).getByRole("button", { name: UI.seeInLibrary }));
+    expect(await screen.findByText(STRIPED_BASS.features)).toBeInTheDocument();
+  });
+
+  //The device's model isn't sure enough. Expects "couldn't identify", like AC4 online.
+  //Supports User Story 6.1 AC4
+  it("offline: a guess the device's model isn't sure of is reported as not identified", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: false, unavailable: true, source: "fallback" };
+    offlineGuess = async () => null;
+
+    await identifyPhoto();
+
+    expect(await screen.findByRole("status")).toHaveTextContent(UI.couldNotIdentify);
+  });
+
+  //Fishial is unavailable and the device's model can't be loaded. Expects a message
+  //instead of a wrong answer.
+  it("says so when no identification is available", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: false, unavailable: true, source: "fallback" };
+    offlineGuess = async () => {
+      throw new Error("model not downloaded");
+    };
+
+    await identifyPhoto();
+
+    expect(await screen.findByRole("status")).toHaveTextContent(UI.identifyUnavailable);
+  });
+
+  //Picks an SVG file. Expects the file rule to be shown and nothing to be sent.
+  it("an unsupported file is rejected and nothing is sent", async () => {
+    await signInThroughApp();
+    await user.click(screen.getByRole("button", { name: UI.openIdentify }));
+
+    pickFile(UI.chooseFishPhoto, new File(["<svg></svg>"], "drawing.svg", { type: "image/svg+xml" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(UI.pictureRule);
+    expect(screen.queryByRole("button", { name: UI.identify })).not.toBeInTheDocument();
+    expect(identifyPhotos).toEqual([]);
+  });
+
+  //Opens Identify a Fish and goes back. Expects the dashboard to show again.
+  it("the back button returns to the dashboard", async () => {
+    await signInThroughApp();
+    await user.click(screen.getByRole("button", { name: UI.openIdentify }));
+
+    await user.click(screen.getByRole("button", { name: UI.backToDashboard }));
+
+    await waitForDashboard();
   });
 });

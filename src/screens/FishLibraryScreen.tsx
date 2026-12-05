@@ -1,3 +1,4 @@
+import { PHOTO_CREDITS } from "../fish/photoCredits";
 import { useEffect, useState } from "react";
 import Brand from "../components/Brand";
 import { loadFish, loadFishList, type FishCard, type FishDetails } from "../fish/fishDatabase";
@@ -6,7 +7,8 @@ import "./FishLibraryScreen.css";
 // User Story 5.1 - Browse Fish Species. Only signed-in users can see it.
 // Shows every species in the database as a grid of cards. Clicking one opens
 // the information stored for it. User Story 5.2 adds a search box above the grid.
-export default function FishLibraryScreen({ onBack }: { onBack: () => void }) {
+// User Story 6.1 opens it straight to an identified fish with openSlug.
+export default function FishLibraryScreen({ onBack, openSlug }: { onBack: () => void; openSlug?: string }) {
   const [fishList, setFishList] = useState<FishCard[] | null>(null);
   const [listError, setListError] = useState("");
   const [selected, setSelected] = useState<FishDetails | null>(null);
@@ -26,6 +28,7 @@ export default function FishLibraryScreen({ onBack }: { onBack: () => void }) {
       if ("data" in result) setFishList(result.data);
       else setListError(result.error);
     });
+    if (openSlug) void openFish(openSlug);
     return () => {
       active = false;
     };
@@ -92,7 +95,7 @@ export default function FishLibraryScreen({ onBack }: { onBack: () => void }) {
                   {matchingFish.map((fish) => (
                     <li key={fish.slug}>
                       <button className="library-fish" type="button" onClick={() => void openFish(fish.slug)}>
-                        {fish.picture && <img src={fish.picture} alt="" />}
+                        {fish.picture && <img src={fish.picture} alt="" loading="lazy" />}
                         <span>{fish.commonName}</span>
                       </button>
                     </li>
@@ -115,6 +118,7 @@ function FishInformation({ fish }: { fish: FishDetails }) {
     { heading: "Preferred baits & rigs", text: fish.bestBait },
   ].filter((section) => section.text);
   const pictures = [fish.picture, ...fish.morePictures].filter(Boolean) as string[];
+  const credit = PHOTO_CREDITS[fish.slug];
 
   return (
     <article className="fish-info">
@@ -128,6 +132,14 @@ function FishInformation({ fish }: { fish: FishDetails }) {
             <img key={picture} src={picture} alt={fish.commonName} />
           ))}
         </div>
+      )}
+      {pictures.length > 0 && credit && (
+        <p className="fish-photo-credit">
+          {credit.credit},{" "}
+          <a href={credit.link} target="_blank" rel="noreferrer">
+            {credit.site}
+          </a>
+        </p>
       )}
 
       {sections.map((section) => (

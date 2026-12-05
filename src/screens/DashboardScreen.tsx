@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
+import { loadAccounts, loadSignedInAccount } from "../auth/accounts";
 import Brand from "../components/Brand";
-import FishIllustration from "../components/FishIllustration";
+
+// "Good morning", "Good afternoon", or "Good evening", from the hour of the day.
+function greeting(now: Date): string {
+  const hour = now.getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}
 
 // The dashboard/homepage. Only signed-in users can see it.
 export default function DashboardScreen({
@@ -8,19 +16,35 @@ export default function DashboardScreen({
   onViewProfile,
   onOpenChat,
   onOpenLibrary,
+  onIdentifyFish,
 }: {
   onSignOut: () => void;
   onViewProfile: () => void;
   onOpenChat: () => void;
   onOpenLibrary: () => void;
+  onIdentifyFish: () => void;
 }) {
   const [now, setNow] = useState(() => new Date());
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [firstName, setFirstName] = useState<string | null>(() => loadAccounts()[0]?.firstName ?? null);
 
-  // Update the clock every second
+  // Checks the time each minute, so the greeting changes from morning to
+  // afternoon to evening while the app is open.
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  // Loads the signed-in user's first name for the greeting. With no internet the
+  // greeting just leaves the name out.
+  useEffect(() => {
+    let shown = true;
+    void loadSignedInAccount().then(() => {
+      if (shown) setFirstName(loadAccounts()[0]?.firstName ?? null);
+    });
+    return () => {
+      shown = false;
+    };
   }, []);
 
   return (
@@ -53,54 +77,54 @@ export default function DashboardScreen({
           )}
         </div>
         <Brand />
-        <FishIllustration compact />
+
         <div className="dashboard-content">
-          <h1>this is the landing screen</h1>
-          <time dateTime={now.toISOString()}>
-            <span>
-              {now.toLocaleDateString(undefined, {
-                weekday: "long",
-                year: "numeric",
-                month: "long",
-                day: "numeric",
-              })}
-            </span>
-            <strong>
-              {now.toLocaleTimeString(undefined, {
-                hour: "numeric",
-                minute: "2-digit",
-                second: "2-digit",
-              })}
-            </strong>
-          </time>
+          <h1>
+            {greeting(now)}
+            {firstName ? `, ${firstName}` : ""}
+          </h1>
+          <p className="dashboard-subtitle">What do you want to do today?</p>
+
+          <div className="dashboard-actions">
+            {/* User Story 6.1: identify a fish from a photo */}
+            <button className="dashboard-action" type="button" onClick={onIdentifyFish}>
+              <span className="dashboard-action-icon">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z" />
+                  <circle cx="12" cy="13" r="3.5" />
+                </svg>
+              </span>
+              <strong>Identify a fish</strong>
+              <span className="dashboard-action-text">Take a photo to find out the species</span>
+            </button>
+
+            {/* User Stories 5.1 and 5.2: browse and search the fish library */}
+            <button className="dashboard-action" type="button" onClick={onOpenLibrary}>
+              <span className="dashboard-action-icon">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5Z" />
+                  <path d="M13 4h5.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H13Z" />
+                  <path d="M6.5 8h2M6.5 11h2M15.5 8h2M15.5 11h2" />
+                </svg>
+              </span>
+              <strong>Fish library</strong>
+              <span className="dashboard-action-text">Browse and search Long Island species</span>
+            </button>
+
+            {/* User Story 6.2: the AI assistant chat */}
+            <button className="dashboard-action" type="button" onClick={onOpenChat}>
+              <span className="dashboard-action-icon">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-8.5L6 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5Z" />
+                  <path d="M8 9h8M8 12h5" />
+                </svg>
+              </span>
+              <strong>AI assistant</strong>
+              <span className="dashboard-action-text">Get bait and location tips</span>
+            </button>
+          </div>
         </div>
-        {/* User Story 5.1: opens the fish library */}
-        <button
-          className="library-open-button"
-          type="button"
-          aria-label="Fish library"
-          title="Browse the fish library"
-          onClick={onOpenLibrary}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5Z" />
-            <path d="M13 4h5.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H13Z" />
-            <path d="M6.5 8h2M6.5 11h2M15.5 8h2M15.5 11h2" />
-          </svg>
-        </button>
-        {/* User Story 6.2: opens the AI assistant chat */}
-        <button
-          className="chat-open-button"
-          type="button"
-          aria-label="AI assistant"
-          title="Ask the AI assistant"
-          onClick={onOpenChat}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-8.5L6 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5Z" />
-            <path d="M8 9h8M8 12h5" />
-          </svg>
-        </button>
+
       </section>
     </main>
   );

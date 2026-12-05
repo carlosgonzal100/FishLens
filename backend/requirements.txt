@@ -7,3 +7,4 @@ cryptography==50.0.2
 webauthn>=2.0,<3.0
 
 anthropic==2.9.0
+httpx2==2.16.2
