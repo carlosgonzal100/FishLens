@@ -4,6 +4,7 @@ from django.contrib.auth.hashers import make_password
 from django.utils import timezone
 from .models import (Account, AccountSession, AuthenticationSettings, StepUpVerification,
     StepUpAuthorization, StepUpFactorProof, AuthenticationChangeLock, PasskeyCredential)
+from .models import Follow
 from .session_security import issue_session
 from . import step_up_security as service
 
@@ -59,6 +60,8 @@ class DeleteAccountTests(TestCase):
 
     def test_delete_and_cleanup(self):
         other = Account.objects.create(first_name='Other', last_name='User', username='otheruser', email='other@example.com', password='unused')
+        Follow.objects.create(follower=self.a, following=other)
+        Follow.objects.create(follower=other, following=self.a, status=Follow.Status.REQUESTED)
         other_headers = {'HTTP_AUTHORIZATION': 'Bearer ' + issue_session(other)}
         second = {'HTTP_AUTHORIZATION': 'Bearer ' + issue_session(self.a)}
         PasskeyCredential.objects.create(account=self.a, credential_id='test-key', public_key='test-key')
@@ -68,6 +71,8 @@ class DeleteAccountTests(TestCase):
         for model in (AuthenticationSettings, AccountSession, PasskeyCredential, AuthenticationChangeLock):
             self.assertFalse(model.objects.filter(account_id=self.a.pk).exists())
         self.assertFalse(StepUpVerification.objects.filter(session_id=self.session.pk).exists())
+        self.assertFalse(Follow.objects.filter(follower_id=self.a.pk).exists())
+        self.assertFalse(Follow.objects.filter(following_id=self.a.pk).exists())
         self.assertFalse(StepUpAuthorization.objects.exists())
         self.assertFalse(StepUpFactorProof.objects.exists())
         self.assertEqual(self.post({'confirmed': True, 'authorization': token}).status_code, 401)

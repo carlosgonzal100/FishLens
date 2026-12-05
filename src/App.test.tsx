@@ -108,6 +108,24 @@ const UI = {
   identifyUnavailable: /isn't available/i,
   offlineGuess: /offline guess/i,
   canBeWrong: /can be wrong/i,
+  askAboutFish: /ask the ai assistant about/i,
+  findAnglers: /find anglers/i,
+  searchAnglers: /search by username/i,
+  search: /^search$/i,
+  searchRule: /at least 3/i,
+  noAnglers: /no anglers match/i,
+  follow: /^follow$/i,
+  requestToFollow: /request to follow/i,
+  unfollow: /^unfollow$/i,
+  cancelRequest: /cancel request/i,
+  requestSent: /request sent/i,
+  privateActivity: /this account is private/i,
+  fishingActivity: /fishing activity/i,
+  privateAccount: /private account/i,
+  followRequests: /follow requests/i,
+  noRequests: /no follow requests/i,
+  approve: /approve/i,
+  decline: /decline/i,
 };
 
 // Requirement messages are paragraphs. Looking only at paragraphs stops a test from
@@ -117,15 +135,24 @@ const MESSAGE = { selector: "p" };
 let user: UserEvent;
 
 // The accounts the fake backend has saved, like the accounts collection in the database.
-let serverAccounts: RegistrationValues[] = [];
+type ServerAccount = RegistrationValues & { isPrivate?: boolean };
+let serverAccounts: ServerAccount[] = [];
 let serverSessions = new Map<string, string>();
 let signOutRequests = 0;
 let signOutUnavailable = false;
 let sessionSequence = 0;
 
+
+
+// Who follows whom in the fake database, like the follows collection (User Stories 3.1 and 3.2).
+type ServerFollow = { follower: string; following: string; status: "requested" | "accepted" };
+let serverFollows: ServerFollow[] = [];
+
 // The questions the fake AI assistant received, and its answer to each one.
 // Claude itself is never called: backend/chat/tests.py and the eval suite test that part.
 let chatQuestions: string[] = [];
+// The identified fish sent with each question (User Story 6.3), or undefined.
+let chatFish: (string | undefined)[] = [];
 let chatAnswer = (question: string) => `Fake answer to: ${question}`;
 
 // The species in the fake fish database (User Story 5.1). One has every detail
@@ -203,9 +230,23 @@ async function fakeBackend(url: string, options: RequestInit) {
     const header = (options.headers as Record<string, string>).Authorization;
     const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
     if (!account) return reply(401, { errors: { form: "Please sign in again." } });
-    const { question } = JSON.parse(String(options.body));
+    const { question, fish } = JSON.parse(String(options.body));
     chatQuestions.push(question);
+    chatFish.push(fish);
     return reply(200, { answer: chatAnswer(question), source: "llm:v2" });
+  }
+
+  // User Stories 3.1 and 3.2: following other anglers. The token decides who is acting.
+  const accountsPath = url.split("/api/accounts/")[1] ?? "";
+  if (
+    accountsPath.startsWith("anglers/") ||
+    accountsPath.startsWith("me/follow-requests/") ||
+    accountsPath === "me/privacy/"
+  ) {
+    const header = (options.headers as Record<string, string>).Authorization;
+    const account = serverAccounts.find((saved) => serverSessions.get(header) === saved.username);
+    if (!account) return reply(401, { errors: { form: "Please sign in again." } });
+    return fakeFollowBackend(accountsPath, options, account);
   }
 
   if (url.endsWith("/me/")) {
@@ -261,14 +302,86 @@ async function fakeBackend(url: string, options: RequestInit) {
   return reply(200, { token });
 }
 
+// What one angler sees in a list (a search result or a follow request).
+function fakeAnglerCard(account: ServerAccount) {
+  return { username: account.username, firstName: account.firstName, lastName: account.lastName };
+}
+
+// Another angler's profile, as the real backend builds it in angler_profile().
+function fakeAnglerProfile(me: ServerAccount, angler: ServerAccount) {
+  const link = serverFollows.find((f) => f.follower === me.username && f.following === angler.username);
+  const followStatus = !link ? "none" : link.status === "accepted" ? "following" : "requested";
+  const accepted = serverFollows.filter((f) => f.status === "accepted");
+  const isMe = me.username === angler.username;
+  return {
+    ...fakeAnglerCard(angler),
+    profilePicture: null,
+    isPrivate: angler.isPrivate === true,
+    followers: accepted.filter((f) => f.following === angler.username).length,
+    following: accepted.filter((f) => f.follower === angler.username).length,
+    followStatus,
+    canViewActivity: isMe || angler.isPrivate !== true || followStatus === "following",
+    isMe,
+  };
+}
+
+// Stands in for the follow endpoints in backend/accounts/views.py (User Stories 3.1 and 3.2).
+function fakeFollowBackend(path: string, options: RequestInit, me: ServerAccount) {
+  const reply = (status: number, body: unknown) => ({ status, json: async () => body });
+  const waitingFor = (username: string) =>
+    serverFollows.filter((f) => f.following === username && f.status === "requested");
+  const myRequests = () =>
+    waitingFor(me.username).map((f) => fakeAnglerCard(serverAccounts.find((a) => a.username === f.follower)!));
+
+  if (path.startsWith("anglers/?q=")) {
+    const text = decodeURIComponent(path.slice("anglers/?q=".length)).toLowerCase();
+    const found =
+      text.length < 3 ? [] : serverAccounts.filter((a) => a.username.includes(text) && a.username !== me.username);
+    return reply(200, { anglers: found.map(fakeAnglerCard) });
+  }
+
+  if (path === "me/privacy/") {
+    me.isPrivate = JSON.parse(String(options.body)).isPrivate;
+    if (!me.isPrivate) waitingFor(me.username).forEach((f) => (f.status = "accepted"));
+    return reply(200, { account: me });
+  }
+
+  if (path === "me/follow-requests/") return reply(200, { requests: myRequests() });
+
+  const answer = path.match(/^me\/follow-requests\/([^/]+)\/(approve|decline)\/$/);
+  if (answer) {
+    const link = waitingFor(me.username).find((f) => f.follower === answer[1]);
+    if (!link) return reply(404, { errors: { form: "That follow request doesn't exist." } });
+    if (answer[2] === "approve") link.status = "accepted";
+    else serverFollows = serverFollows.filter((f) => f !== link);
+    return reply(200, { requests: myRequests() });
+  }
+
+  const [, username, action] = path.match(/^anglers\/([^/]+)\/(?:(follow|unfollow)\/)?$/) ?? [];
+  const angler = serverAccounts.find((a) => a.username === username);
+  if (!angler) return reply(404, { errors: { form: "That angler doesn't exist." } });
+  const mine = (f: ServerFollow) => f.follower === me.username && f.following === angler.username;
+  if (action === "follow" && angler !== me && !serverFollows.some(mine)) {
+    serverFollows.push({
+      follower: me.username,
+      following: angler.username,
+      status: angler.isPrivate ? "requested" : "accepted",
+    });
+  }
+  if (action === "unfollow") serverFollows = serverFollows.filter((f) => !mine(f));
+  return reply(200, { angler: fakeAnglerProfile(me, angler) });
+}
+
 beforeEach(() => {
   localStorage.clear(); // each test starts with no one signed in
   serverAccounts = []; // and no accounts
+  serverFollows = []; // and no one following anyone
   serverSessions.clear();
   signOutRequests = 0;
   signOutUnavailable = false;
   sessionSequence = 0;
   chatQuestions = [];
+  chatFish = [];
   chatAnswer = (question) => `Fake answer to: ${question}`;
   identifyPhotos = [];
   offlineGuess = async () => ({ slug: "striped-bass", confidence: 0.95 });
@@ -701,10 +814,10 @@ async function saveName(firstName: string, lastName: string) {
 describe("UNIT TESTS: name rule (User Stories 1.2 and 2.3)", () => {
   //Supports User Story 2.3 AC1: names of 3 to 20 letters, from any language, are allowed
   it("accepts names of 3 to 20 letters, including accented letters", () => {
-   for (const name of ["Ann", "Alexander", "Jos\u00E9", "A".repeat(20)]) {
-    expect(validateName(name, "First name")).toBeNull();
-  }
-});
+    for (const name of ["Ann", "Alexander", "José", "A".repeat(20)]) {
+      expect(validateName(name, "First name")).toBeNull();
+    }
+  });
 
   //Supports User Story 2.3 AC2: anything else breaks the rule, and the message says which name
   it("rejects names that are too short, too long, or have numbers, symbols, or spaces", () => {
@@ -750,8 +863,6 @@ describe("INTEGRATION TESTS: User Story 2.3 - Edit Profile Information", () => {
     expect(serverAccounts[0]).toMatchObject({ firstName: "Alex", lastName: "Rivera" });
   });
 });
-
-
 
 describe("INTEGRATION TESTS: server session revocation", () => {
   it("revokes only the current session and rejects reuse", async () => {
@@ -1186,7 +1297,7 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     const result = await screen.findByRole("status");
     expect(within(result).getByRole("heading", { name: "Esox lucius" })).toBeInTheDocument();
     expect(within(result).getByText(UI.notInLibrary)).toBeInTheDocument();
-    expect(within(result).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(result).queryByRole("button", { name: UI.seeInLibrary })).not.toBeInTheDocument();
   });
 
   //The (fake) AI identifies a species that isn't in the fish database, and sends its
@@ -1248,7 +1359,7 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     const result = await screen.findByRole("status");
     expect(result).toHaveTextContent(UI.offlineGuess);
     expect(within(result).getByRole("heading", { name: "Black Sea Bass" })).toBeInTheDocument();
-    expect(within(result).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(result).queryByRole("button", { name: UI.seeInLibrary })).not.toBeInTheDocument();
   });
 
   //Opens the app. Expects the device's model to start downloading right away, so it's
@@ -1324,5 +1435,258 @@ describe("INTEGRATION TESTS: User Story 6.1 - Identify a Fish Using a Photo", ()
     await user.click(screen.getByRole("button", { name: UI.backToDashboard }));
 
     await waitForDashboard();
+  });
+});
+
+// A second angler for the follow tests (User Stories 3.1 and 3.2).
+const JORDAN: RegistrationValues = {
+  firstName: "Jordan",
+  lastName: "Lee",
+  email: "jordan@example.com",
+  username: "jordanfishes",
+  password: "Bass!2025",
+};
+
+// Saves an account straight into the fake database, as if that person had registered.
+function givenAccount(values: RegistrationValues, isPrivate = false) {
+  serverAccounts.push({ ...values, isPrivate });
+}
+
+// Closes the app, then signs in as someone already in the fake database.
+async function switchTo(values: RegistrationValues) {
+  cleanup();
+  endSession();
+  openApp();
+  await user.click(screen.getByRole("button", { name: UI.signIn }));
+  await submitSignIn(values.username, values.password);
+  await waitForDashboard();
+}
+
+// From the dashboard: searches for an angler by username and opens their profile.
+async function openAnglerProfile(angler: RegistrationValues) {
+  await user.click(screen.getByRole("button", { name: UI.findAnglers }));
+  await user.type(await screen.findByLabelText(UI.searchAnglers), angler.username);
+  await user.click(screen.getByRole("button", { name: UI.search }));
+  await user.click(await screen.findByRole("button", { name: new RegExp(`@${angler.username}`) }));
+  await screen.findByRole("heading", { name: `${angler.firstName} ${angler.lastName}` });
+}
+
+// The number shown above a label on an angler's profile, like the 1 above "Followers".
+function statValue(label: RegExp) {
+  return screen.getByText(label).previousElementSibling?.textContent;
+}
+
+// Jordan has asked to follow Alex's private account.
+function givenFollowRequestFromJordan() {
+  serverAccounts.find((a) => a.username === VALID_ACCOUNT.username)!.isPrivate = true;
+  givenAccount(JORDAN);
+  serverFollows.push({ follower: JORDAN.username, following: VALID_ACCOUNT.username, status: "requested" });
+}
+
+describe("INTEGRATION TESTS: User Story 3.1 - Follow Users", () => {
+  //Signs in, finds Jordan (a public account), and follows him. Expects to follow him right
+  //away, with no request, and the follow to be saved in the (fake) database.
+  //Supports User Story 3.1 AC1
+  it("AC1: following a public account needs no approval", async () => {
+    await signInThroughApp();
+    givenAccount(JORDAN);
+    await openAnglerProfile(JORDAN);
+
+    await user.click(screen.getByRole("button", { name: UI.follow }));
+
+    expect(await screen.findByRole("button", { name: UI.unfollow })).toBeInTheDocument();
+    expect(statValue(/^followers$/i)).toBe("1");
+    expect(screen.queryByText(UI.requestSent, MESSAGE)).not.toBeInTheDocument();
+    expect(serverFollows).toEqual([
+      { follower: VALID_ACCOUNT.username, following: JORDAN.username, status: "accepted" },
+    ]);
+  });
+
+  //Follows Jordan, then unfollows him. Expects the follow to be gone from the (fake) database.
+  //Supports User Story 3.1 AC2
+  it("AC2: unfollowing a user stops following them", async () => {
+    await signInThroughApp();
+    givenAccount(JORDAN);
+    await openAnglerProfile(JORDAN);
+    await user.click(screen.getByRole("button", { name: UI.follow }));
+
+    await user.click(await screen.findByRole("button", { name: UI.unfollow }));
+
+    expect(await screen.findByRole("button", { name: UI.follow })).toBeInTheDocument();
+    expect(statValue(/^followers$/i)).toBe("0");
+    expect(serverFollows).toEqual([]);
+  });
+
+  //A search needs 3 letters, and searching for your own username finds no one.
+  it("a search needs at least 3 letters and never lists yourself", async () => {
+    await signInThroughApp();
+    await user.click(screen.getByRole("button", { name: UI.findAnglers }));
+    const searchBox = await screen.findByLabelText(UI.searchAnglers);
+
+    await user.type(searchBox, "fi");
+    await user.click(screen.getByRole("button", { name: UI.search }));
+    expect(await screen.findByText(UI.searchRule, MESSAGE)).toBeInTheDocument();
+
+    await user.type(searchBox, "shfan");
+    await user.click(screen.getByRole("button", { name: UI.search }));
+    expect(await screen.findByText(UI.noAnglers, MESSAGE)).toBeInTheDocument();
+  });
+});
+
+describe("INTEGRATION TESTS: User Story 3.2 - Follow Private Accounts", () => {
+  //Signs in and opens Jordan's private account. Expects his catches to be hidden, and
+  //following him to send a request instead of following right away.
+  //Supports User Story 3.2 AC1
+  it("AC1: following a private account sends a follow request instead", async () => {
+    await signInThroughApp();
+    givenAccount(JORDAN, true);
+    await openAnglerProfile(JORDAN);
+    expect(screen.getByText(UI.privateActivity, MESSAGE)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: UI.requestToFollow }));
+
+    expect(await screen.findByText(UI.requestSent, MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: UI.cancelRequest })).toBeInTheDocument();
+    expect(statValue(/^followers$/i)).toBe("0");
+    expect(serverFollows).toEqual([
+      { follower: VALID_ACCOUNT.username, following: JORDAN.username, status: "requested" },
+    ]);
+  });
+
+  //Jordan asked to follow Alex's private account. Alex opens his profile and expects to see
+  //the request with Approve and Decline buttons.
+  //Supports User Story 3.2 AC2
+  it("AC2: the owner of a private account can view a request and approve or decline it", async () => {
+    await signInThroughApp();
+    givenFollowRequestFromJordan();
+    await openProfile();
+
+    const requests = await screen.findByRole("list", { name: UI.followRequests });
+    expect(within(requests).getByText(`@${JORDAN.username}`)).toBeInTheDocument();
+    expect(within(requests).getByRole("button", { name: UI.approve })).toBeInTheDocument();
+    expect(within(requests).getByRole("button", { name: UI.decline })).toBeInTheDocument();
+    expect(screen.getByLabelText(UI.privateAccount)).toBeChecked();
+  });
+
+  //Alex approves Jordan's request. Expects Jordan to become a follower, then signs in as
+  //Jordan and expects him to see Alex's fishing activity.
+  //Supports User Story 3.2 AC3
+  it("AC3: an approved requester becomes a follower and can view the fishing activity", async () => {
+    await signInThroughApp();
+    givenFollowRequestFromJordan();
+    await openProfile();
+    const requests = await screen.findByRole("list", { name: UI.followRequests });
+
+    await user.click(within(requests).getByRole("button", { name: UI.approve }));
+
+    expect(await screen.findByText(UI.noRequests, MESSAGE)).toBeInTheDocument();
+    expect(serverFollows).toEqual([
+      { follower: JORDAN.username, following: VALID_ACCOUNT.username, status: "accepted" },
+    ]);
+
+    await switchTo(JORDAN);
+    await openAnglerProfile(VALID_ACCOUNT);
+    expect(screen.getByRole("heading", { name: UI.fishingActivity })).toBeInTheDocument();
+    expect(screen.queryByText(UI.privateActivity, MESSAGE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: UI.unfollow })).toBeInTheDocument();
+  });
+
+  //Alex declines Jordan's request. Expects Jordan not to become a follower, then signs in
+  //as Jordan and expects Alex's catches to still be hidden.
+  //Supports User Story 3.2 AC4
+  it("AC4: a declined requester does not become a follower", async () => {
+    await signInThroughApp();
+    givenFollowRequestFromJordan();
+    await openProfile();
+    const requests = await screen.findByRole("list", { name: UI.followRequests });
+
+    await user.click(within(requests).getByRole("button", { name: UI.decline }));
+
+    expect(await screen.findByText(UI.noRequests, MESSAGE)).toBeInTheDocument();
+    expect(serverFollows).toEqual([]);
+
+    await switchTo(JORDAN);
+    await openAnglerProfile(VALID_ACCOUNT);
+    expect(screen.getByText(UI.privateActivity, MESSAGE)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: UI.requestToFollow })).toBeInTheDocument();
+  });
+
+  //Turns on the Private account switch and expects the setting to be saved.
+  it("the Private account switch saves the setting", async () => {
+    await signInThroughApp();
+    await openProfile();
+    const privateSwitch = screen.getByLabelText(UI.privateAccount);
+    expect(privateSwitch).not.toBeChecked();
+
+    await user.click(privateSwitch);
+
+    await waitFor(() => expect(privateSwitch).toBeChecked());
+    expect(serverAccounts[0].isPrivate).toBe(true);
+  });
+});
+
+// From an identification result: opens the AI assistant about that fish (User Story 6.3).
+async function askAboutIdentifiedFish(fish: string) {
+  const result = await screen.findByRole("status");
+  await user.click(within(result).getByRole("button", { name: UI.askAboutFish }));
+  await screen.findByRole("heading", { name: `Ask about the ${fish}` });
+}
+
+describe("INTEGRATION TESTS: User Story 6.3 - Ask About an Identified Fish", () => {
+  //The (fake) AI identifies a striped bass. The user asks the assistant about it and types
+  //"Where can I catch it?". Expects the chat to be about the striped bass, and the question
+  //to be sent with that species.
+  //Supports User Story 6.3 AC1
+  it("AC1: the assistant uses the identified species as the fish being asked about", async () => {
+    await signInThroughApp();
+    await identifyPhoto();
+
+    await askAboutIdentifiedFish("Striped Bass");
+    expect(screen.getByText(/asking about/i, MESSAGE)).toHaveTextContent("Asking about: Striped Bass");
+    await ask("Where can I catch it?");
+
+    expect(await screen.findByText("Fake answer to: Where can I catch it?")).toBeInTheDocument();
+    expect(chatQuestions).toEqual(["Where can I catch it?"]);
+    expect(chatFish).toEqual(["Striped Bass"]);
+  });
+
+  //Asks the assistant what bait to use for the identified striped bass. Expects its answer
+  //about that species to be shown.
+  //Supports User Story 6.3 AC2
+  it("AC2: a bait question gets information about the identified species", async () => {
+    await signInThroughApp();
+    await identifyPhoto();
+    await askAboutIdentifiedFish("Striped Bass");
+    chatAnswer = () => "Striped bass bite well on clams, bunker, and eels.";
+
+    await ask("What bait should I use?");
+
+    expect(await screen.findByText(/clams, bunker, and eels/i)).toBeInTheDocument();
+    expect(chatFish).toEqual(["Striped Bass"]);
+  });
+
+  //A species that isn't in the fish library can still be asked about, by the name shown.
+  it("a species not in the fish library can be asked about too", async () => {
+    await signInThroughApp();
+    identifyReply = { identified: true, scientificName: "Esox lucius", commonName: "Northern pike", accuracy: 0.97, fish: null, source: "fishial" };
+    await identifyPhoto();
+
+    await askAboutIdentifiedFish("Northern pike");
+    await ask("Is it good to eat?");
+
+    await screen.findByText("Fake answer to: Is it good to eat?");
+    expect(chatFish).toEqual(["Northern pike"]);
+  });
+
+  //The chat opened from the dashboard isn't about any one fish.
+  it("the chat from the dashboard sends no fish", async () => {
+    await signInThroughApp();
+    await openChat();
+
+    await ask("What bait should I use for porgy?");
+
+    await screen.findByText("Fake answer to: What bait should I use for porgy?");
+    expect(chatFish).toEqual([undefined]);
+    expect(screen.queryByText(/asking about/i, MESSAGE)).not.toBeInTheDocument();
   });
 });

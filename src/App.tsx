@@ -17,6 +17,9 @@ import ChatScreen from "./screens/ChatScreen";
 import FishLibraryScreen from "./screens/FishLibraryScreen";
 import IdentifyFishScreen from "./screens/IdentifyFishScreen";
 
+import FindAnglersScreen from "./screens/FindAnglersScreen";
+import AnglerProfileScreen from "./screens/AnglerProfileScreen";
+
 type Screen =
   | "splash"
   | "starter"
@@ -29,7 +32,9 @@ type Screen =
   | "delete-account"
   | "chat"
   | "fish-library"
-  | "identify-fish";
+  | "identify-fish"
+  | "find-anglers"
+  | "angler-profile";
 
 // Screens that only signed-in users may see.
 const PROTECTED_SCREENS: Screen[] = [
@@ -41,12 +46,19 @@ const PROTECTED_SCREENS: Screen[] = [
   "chat",
   "fish-library",
   "identify-fish",
+  "find-anglers",
+  "angler-profile",
 ];
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("splash");
   // User Story 6.1: the identified fish the library opens to, if any.
   const [libraryFish, setLibraryFish] = useState<string | undefined>();
+
+  // User Stories 3.1 and 3.2: the username of the angler whose profile is open.
+  const [anglerUsername, setAnglerUsername] = useState("");
+  // User Story 6.3: the identified fish the AI assistant is asked about, if any.
+  const [chatFish, setChatFish] = useState<string | undefined>();
 
   // User Story 6.1 offline fallback: download the fish model while there's
   // internet, so it can still identify fish if the connection drops later.
@@ -143,12 +155,13 @@ export default function App() {
             setScreen("profile");
           }}
           onSignOut={handleSignOut}
-          onOpenChat={() => setScreen("chat")}
+          onOpenChat={() => { setChatFish(undefined); setScreen("chat"); }}
           onOpenLibrary={() => {
             setLibraryFish(undefined);
             setScreen("fish-library");
           }}
           onIdentifyFish={() => setScreen("identify-fish")}
+          onFindAnglers={() => setScreen("find-anglers")}
         />
       );
 
@@ -165,12 +178,39 @@ export default function App() {
             setLibraryFish(slug);
             setScreen("fish-library");
           }}
+          onAskAbout={(fish) => {
+            // User Story 6.3: ask the AI assistant about the identified fish
+            setChatFish(fish);
+            setScreen("chat");
+          }}
+        />
+      );
+
+    case "find-anglers":
+      // User Story 3.1: find other anglers to follow
+      return (
+        <FindAnglersScreen
+          onBack={() => setScreen("dashboard")}
+          onOpenAngler={(username) => {
+            setAnglerUsername(username);
+            setScreen("angler-profile");
+          }}
+        />
+      );
+
+    case "angler-profile":
+      // User Stories 3.1 and 3.2: follow, unfollow, or request to follow
+      return (
+        <AnglerProfileScreen
+          key={anglerUsername}
+          username={anglerUsername}
+          onBack={() => setScreen("find-anglers")}
         />
       );
 
     case "chat":
-      // User Story 6.2: the AI assistant
-      return <ChatScreen onBack={() => setScreen("dashboard")} />;
+      // User Story 6.2: the AI assistant, and 6.3: about an identified fish
+      return <ChatScreen key={chatFish ?? ""} fish={chatFish} onBack={() => setScreen("dashboard")} />;
 
     case "profile":
       return (

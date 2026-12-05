@@ -1,5 +1,6 @@
 import { ChangeEvent, FormEvent, useRef, useState } from "react";
-import { updateProfilePicture } from "../auth/accounts";
+import { loadAccounts, updateProfilePicture } from "../auth/accounts";
+import FollowRequests from "../components/FollowRequests";
 import { getCurrentProfile, getInitials, saveProfileName, type NameErrors } from "../profile/profile";
 import { loadCatches, summarizeCatches } from "../catches/catches";
 import { checkImageFile, getCurrentPicture, resizeImage } from "../profile/profilePicture";
@@ -21,7 +22,7 @@ function formatDate(date: string): string {
 type PictureMessage = { kind: "error" | "success"; text: string } | null;
 
 // User Stories 2.1 (View Profile), 2.2 (Manage Profile Picture),
-// and 2.3 (Edit Profile Information)
+// 2.3 (Edit Profile Information), and 3.2 (Follow Private Accounts)
 export default function ProfileScreen({
   onBack,
   onAuthenticationSettings,
@@ -255,6 +256,11 @@ export default function ProfileScreen({
         >
             Delete Account
         </button>
+
+        {/* US 3.2: private account switch and follow requests */}
+        <FollowRequests
+          initiallyPrivate={loadAccounts().find((a) => a.username === profile.username)?.isPrivate ?? false}
+        />
 
         <div className="profile-tabs" role="tablist" aria-label="Profile sections">
           <button
