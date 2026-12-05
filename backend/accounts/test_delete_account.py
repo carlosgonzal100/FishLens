@@ -4,7 +4,7 @@ from django.contrib.auth.hashers import make_password
 from django.utils import timezone
 from .models import (Account, AccountSession, AuthenticationSettings, StepUpVerification,
     StepUpAuthorization, StepUpFactorProof, AuthenticationChangeLock, PasskeyCredential)
-from .models import Follow
+from .models import Follow, Catch
 from .session_security import issue_session
 from . import step_up_security as service
 
@@ -65,8 +65,12 @@ class DeleteAccountTests(TestCase):
         other_headers = {'HTTP_AUTHORIZATION': 'Bearer ' + issue_session(other)}
         second = {'HTTP_AUTHORIZATION': 'Bearer ' + issue_session(self.a)}
         PasskeyCredential.objects.create(account=self.a, credential_id='test-key', public_key='test-key')
+        Catch.objects.create(account=self.a, species="Bass", weight_lb=2, location="Lake", caught_at=timezone.localdate())
+        keep = Catch.objects.create(account=other, species="Bass", weight_lb=3, location="Lake", caught_at=timezone.localdate())
         token = self.proof()
         self.assertEqual(self.post({'confirmed': True, 'authorization': token}).status_code, 200)
+        self.assertFalse(Catch.objects.filter(account_id=self.a.pk).exists())
+        self.assertTrue(Catch.objects.filter(pk=keep.pk).exists())
         self.assertFalse(Account.objects.filter(pk=self.a.pk).exists())
         for model in (AuthenticationSettings, AccountSession, PasskeyCredential, AuthenticationChangeLock):
             self.assertFalse(model.objects.filter(account_id=self.a.pk).exists())

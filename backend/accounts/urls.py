@@ -89,3 +89,11 @@ urlpatterns += [
 ]
 
 urlpatterns += [path('me/sensitive/delete/', sensitive_views.delete_account)]
+
+from . import catch_views
+urlpatterns += [
+    path("me/catches/", catch_views.own),
+    path("me/following/catches/", catch_views.timeline),
+    path("anglers/<str:username>/catches/", catch_views.angler_catches),
+    path("anglers/<str:username>/compare/", catch_views.compare),
+]
