@@ -69,15 +69,16 @@ What is built so far, by user story in [spec.md](spec.md).
 | | 1.2 Register an account | Done |
 | | 1.3 Sign in | Done |
 | | 1.4 Sign out | Done |
-| | 1.5 Manage authentication security | Screen only (not saved yet) |
-| | 1.6 Manage sensitive account information | Screen only (not saved yet) |
-| | 1.7 Delete account | Screen only (the account is not deleted yet) |
+| | 1.5 Manage authentication security | Done (email codes are only sent when running locally; the live site can't send email yet) |
+| | 1.6 Manage sensitive account information | Done (changing the email needs an email code, so it only works locally for now) |
+| | 1.7 Delete account | Done |
 | 2. Profile | 2.1 View profile | Done |
 | | 2.2 Manage profile picture | Done |
 | | 2.3 Edit profile information | Done |
 | 3. Social | 3.1 Follow users | Done |
-| | 3.2 Follow private accounts | Done (catches appear once 3.3 saves them on the server) |
-| | 3.3–3.4 Following timeline, compare catches | In progress |
+| | 3.2 Follow private accounts | Done |
+| | 3.3 View following timeline | Done |
+| | 3.4 Compare catches | Done |
 | 5. NY Fish Info & Regulations | 5.1 Browse fish species | Done (41 Long Island species) |
 | | 5.2 Search for fish species | Done |
 | | 5.4 View catch regulations and limits | Not started |
@@ -100,7 +101,7 @@ All three members wrote the requirements in [spec.md](spec.md).
 |---|---|
 | Carlos Gonzalez | Sign in, register, and sign out (1.1–1.4); the Django backend and MongoDB setup; CI/CD pipeline; fish library and search (5.1, 5.2) with 41 species, pictures, and details; fish photo identification (6.1) with Fishial.ai and the offline model; AI assistant (6.2); offline mode; dashboard redesign |
 | Oguz [last name] | View profile (2.1), profile picture (2.2), edit profile (2.3), Figma prototype, follow users (3.1), follow private accounts (3.2), ask about an identified fish (6.3) |
-| David Rose | Authentication security screen (1.5), sensitive account information screen (1.6), delete account screen (1.7), context diagram; in progress: following timeline (3.3), compare catches (3.4) |
+| David Rose | Authentication security (1.5), manage sensitive account information (1.6), delete account (1.7), server sign-in sessions, following timeline (3.3), compare catches (3.4), catches saved in the database, context diagram |
 
 ## Tech stack
 
@@ -110,12 +111,15 @@ All three members wrote the requirements in [spec.md](spec.md).
 - Tailwind CSS and plain CSS files (styling)
 - vite-plugin-pwa (makes the app installable and lets it open offline)
 - TensorFlow.js (runs the offline fish identification model in the browser)
+- SimpleWebAuthn (passkeys in the browser)
 
 **Backend**
 - Django 6.1 + django-mongodb-backend (backend API)
 - MongoDB Atlas (database)
 - Anthropic Python SDK (AI assistant, Claude API)
 - httpx2 (calls the Fishial.ai API)
+- pyotp (Google Authenticator codes), cryptography (encrypts authenticator secrets), webauthn
+  (passkeys)
 
 **Outside services**
 - Fishial.ai (fish photo identification)
@@ -156,20 +160,19 @@ flowchart LR
 | Server part | Handles | Epic | Status |
 |---|---|---|---|
 | Accounts & Security | Registration, sign in | 1 | Built |
-| | Authentication security, sensitive information, delete account | 1 | Screens only, not on the server yet |
-| Profiles | Profile, profile picture, name changes | 2 | Built (catches are still saved in the browser) |
+| | Sign-in sessions, authentication security, sensitive information, delete account | 1 | Built (the live site can't send email codes yet) |
+| Profiles | Profile, profile picture, name changes, catches | 2 | Built |
 | Social | Following, private accounts, follow requests | 3 | Built |
-| | Following timeline, compare catches | 3 | In progress |
+| | Following timeline, compare catches | 3 | Built |
 | Fish Info & Regulations | Fish species | 5 | Built |
 | | Catch regulations, license requirements | 5 | Not started |
 | AI | Fish identification (Fishial.ai) and the AI assistant (Claude) | 6 | Built |
 
-**Current status:** Accounts and the fish library are stored in MongoDB Atlas through a Django
-backend hosted on Vercel. Fish photo identification goes through the backend to Fishial.ai, and
-the AI assistant through the backend to the Claude API. The browser's `localStorage` keeps the
-signed-in session, the user's catches, and copies of the fish library and the user's profile for
-offline use (see [Offline mode](#offline-mode)). The server will replace the catch storage as
-later epics are built.
+**Current status:** Accounts, sign-in sessions, authentication settings, follows, catches, and the
+fish library are stored in MongoDB Atlas through a Django backend hosted on Vercel. Fish photo
+identification goes through the backend to Fishial.ai, and the AI assistant through the backend to
+the Claude API. The browser's `localStorage` keeps the sign-in token and copies of the fish library
+and the user's profile for offline use (see [Offline mode](#offline-mode)).
 
 
 ## UML Diagrams
@@ -178,8 +181,8 @@ The diagrams are written in [Mermaid](https://mermaid.js.org), so GitHub draws t
 
 ### Class diagram
 
-The data FishLens saves (Django models in MongoDB, and catches in the browser) and the backend
-code that identifies fish.
+The main data FishLens saves (Django models in MongoDB) and the backend code that identifies fish.
+The other security collections are listed under [Database Design](#database-design).
 
 ```mermaid
 classDiagram
@@ -227,11 +230,23 @@ classDiagram
     }
 
     class Catch {
-        <<saved in the browser>>
         +String species
-        +Number weightLb
+        +Float weight_lb
         +String location
-        +String caughtAt
+        +Date caught_at
+        +DateTime created_at
+    }
+
+    class AccountSession {
+        +String token_hash
+        +DateTime expires_at
+        +DateTime revoked_at
+    }
+
+    class AuthenticationSettings {
+        +String trust_level
+        +Boolean email_verified
+        +Boolean authenticator_verified
     }
 
     class FishAPI {
@@ -247,6 +262,8 @@ classDiagram
     }
 
     Account "1" --> "0..*" Catch : records
+    Account "1" --> "0..*" AccountSession : signs in with
+    Account "1" --> "1" AuthenticationSettings : has
     Account "1" --> "0..*" Follow : follows
     Account "1" --> "0..*" Follow : is followed by
     Follow --> Status
@@ -269,6 +286,7 @@ sequenceDiagram
     B->>DB: Find the account
     B->>B: Check the password hash
     alt Correct
+        B->>DB: Save a new session (24 hours, token stored as a hash)
         B-->>A: Sign-in token
         A-->>U: Dashboard
     else Wrong
@@ -337,13 +355,32 @@ erDiagram
         string picture "file in public/fish/"
         array more_pictures
     }
-    CATCHES_IN_BROWSER {
+    CATCHES {
+        ObjectId _id PK
+        ObjectId account_id FK
         string species
-        number weightLb
+        number weight_lb
         string location
-        string caughtAt
+        date caught_at
+        date created_at
     }
-    ACCOUNTS ||--o{ CATCHES_IN_BROWSER : records
+    ACCOUNT_SESSIONS {
+        ObjectId _id PK
+        ObjectId account_id FK
+        string token_hash UK
+        date expires_at
+        date revoked_at
+    }
+    AUTHENTICATION_SETTINGS {
+        ObjectId _id PK
+        ObjectId account_id FK "one per account"
+        string trust_level "Lenient, Moderate, or Strict"
+        boolean email_verified
+        boolean authenticator_verified
+    }
+    ACCOUNTS ||--o{ CATCHES : records
+    ACCOUNTS ||--o{ ACCOUNT_SESSIONS : "signs in with"
+    ACCOUNTS ||--|| AUTHENTICATION_SETTINGS : has
     ACCOUNTS ||--o{ FOLLOWS : follows
     ACCOUNTS ||--o{ FOLLOWS : "is followed by"
 ```
@@ -352,13 +389,19 @@ erDiagram
 |---|---|---|
 | `accounts` | One registered user | Email and username are unique; the password is saved as a salted hash, never as text; `is_private` means new followers need approval |
 | `follows` | One user following (or asking to follow) another | Someone can follow the same account only once; a follow of a private account starts as `requested` until its owner approves it |
+| `catches` | One catch a user recorded | Only the owner, their approved followers, and anyone for a public account can see it (3.3, 3.4) |
+| `account_sessions` | One sign-in | The token is saved only as a hash; a session lasts 24 hours and ends on sign out, a password change, or account deletion |
+| `authentication_settings` | A user's trust level and which verification methods are set up | One per account; the default trust level is Lenient (1 method) |
+| Other security collections | `email_verification_challenges`, `authenticator_enrollments`, `passkey_credentials`, `passkey_challenges`, `step_up_verifications`, `step_up_factor_proofs`, `step_up_authorizations`, `step_up_challenges`, `pending_email_changes`, `authentication_change_locks` | Codes are saved only as hashes, and the Google Authenticator secret is encrypted with `TOTP_ENCRYPTION_KEY` |
 | `fish_species` | One Long Island species (41) | `slug` (e.g. `striped-bass`) and `common_name` are unique; `scientific_name` links a Fishial result to its page |
 
 The fish data lives in `backend/fish/data/fish_species.json` and is loaded into the database with
 `python manage.py load_fish` (run from `backend/`). It updates each fish by its `slug`, so running it
 again after editing the file updates the database without making duplicates.
 
-Catches are still saved in the browser, not the database, until a catch collection is added.
+Every collection that belongs to an account is linked to it, so deleting an account (1.7) also
+deletes its catches, follows, sessions, and security records. Catches saved in a browser before
+catches moved to the database are not copied over.
 Photos sent for identification and questions sent to the AI assistant are not saved.
 
 ## Prototype Link
@@ -411,6 +454,13 @@ Copy `backend/.env.example` to `backend/.env` and fill it in. For your own compu
 - `ANTHROPIC_API_KEY`, `LLM_MODEL`, `FISH_CHAT_PROMPT_VERSION`: needed for the AI assistant
 - `FISHIAL_CLIENT_ID`, `FISHIAL_CLIENT_SECRET`: needed for online fish identification; without
   them, the app uses the offline model
+- `TOTP_ENCRYPTION_KEY`: needed to set up Google Authenticator (1.5). Make one with
+  `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+- `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`: for passkeys; they default to `localhost` and
+  `http://localhost:8443`, so they can be left out on your own computer
+
+With `DJANGO_DEBUG=true`, email verification codes are printed in the backend's terminal instead of
+being sent.
 
 Never commit `backend/.env` or share its values. Then create the database tables, load the fish,
 and start the backend:
@@ -437,12 +487,14 @@ VITE_API_URL=http://localhost:8000 pnpm dev
   fish library, identify a fish, AI assistant chat, find anglers, another angler's profile, sensitive
   account information, and delete account
 - `src/AuthenticationSettings.tsx`: the authentication security screen (1.5)
+- `src/IdentityVerificationModal.tsx`: asks for the user's verification methods before a sensitive change
 - `src/components/`: shared pieces (the FishLens title, the fish drawing, and the private account
-  switch with follow requests on the profile)
+  switch with follow requests on the profile, and `CatchActivity`: recording catches, another
+  angler's catches, comparing catches, and the following timeline)
 - `src/auth/`: accounts (sent to and loaded from the backend), the sign-in session, and the
   name rule shared by Register and Edit Profile
 - `src/profile/`: the signed-in user's profile and profile picture, with their unit tests
-- `src/catches/`: catches a user has recorded, used by the profile's fishing summary
+- `src/catches/`: saves and loads catches through the backend, and the profile's fishing summary
 - `src/social/`: searches for anglers, follows and unfollows them, and answers follow requests
   through the backend
 - `src/chat/`: sends questions to the AI assistant through the backend
@@ -453,7 +505,9 @@ VITE_API_URL=http://localhost:8000 pnpm dev
 
 **Backend (`backend/`)**
 - `backend/config/`: Django settings and the main URL list
-- `backend/accounts/`: account model, API endpoints, and backend tests
+- `backend/accounts/`: accounts, sign-in sessions, authentication security (email codes, Google
+  Authenticator, passkeys, trust levels), sensitive account changes, account deletion, follows,
+  catches, their API endpoints, and backend tests
 - `backend/fish/`: fish species model, API endpoints, the Fishial.ai service, the `load_fish`
   command, the fish data file (`data/fish_species.json`), and backend tests
 - `backend/chat/`: the AI assistant service (Claude API calls and fallback), its endpoint, and its mocked tests
@@ -469,7 +523,8 @@ VITE_API_URL=http://localhost:8000 pnpm dev
 | Endpoint | What it does |
 |---|---|
 | `POST /api/accounts/register/` | Creates an account (1.2) |
-| `POST /api/accounts/sign-in/` | Checks the username and password, returns a sign-in token (1.3) |
+| `POST /api/accounts/sign-in/` | Checks the username and password, returns a sign-in token for a 24-hour session (1.3) |
+| `POST /api/accounts/sign-out/` | Ends the current session on the server (1.4) |
 | `GET /api/accounts/me/` | The signed-in user's account (2.1) |
 | `POST /api/accounts/me/name/` | Changes the signed-in user's name (2.3) |
 | `POST /api/accounts/me/picture/` | Changes the signed-in user's profile picture (2.2) |
@@ -481,6 +536,13 @@ VITE_API_URL=http://localhost:8000 pnpm dev
 | `GET /api/accounts/anglers/<username>/` | Another user's profile, follower counts, and follow status (3.1, 3.2) |
 | `POST /api/accounts/anglers/<username>/follow/` | Follows a user, or sends a request if the account is private (3.1, 3.2) |
 | `POST /api/accounts/anglers/<username>/unfollow/` | Unfollows a user, or cancels a request (3.1) |
+| `GET`, `POST /api/accounts/me/catches/` | The signed-in user's catches, or records a new one (3.3, 3.4) |
+| `GET /api/accounts/me/following/catches/` | Catches from the users the signed-in user follows (3.3) |
+| `GET /api/accounts/anglers/<username>/catches/` | Another user's catches, if the user may see them (3.2, 3.4) |
+| `GET /api/accounts/anglers/<username>/compare/` | The signed-in user's catches next to another user's (3.4) |
+| `/api/accounts/me/auth-settings/...` | Trust level, email verification, Google Authenticator, passkeys, and removing a method (1.5) |
+| `/api/accounts/me/step-up/...` | Checks the user's verification methods before a sensitive change (1.5–1.7) |
+| `/api/accounts/me/sensitive/...` | Changes the username, password, or email (1.6), or deletes the account (1.7) |
 | `GET /api/fish/` | Every fish in the library (5.1) |
 | `GET /api/fish/<slug>/` | One fish's details (5.1) |
 | `POST /api/fish/identify/` | Identifies the fish in a photo with Fishial.ai (6.1) |
@@ -561,7 +623,7 @@ response and the database.
 | 1.1 Starter screen | 3 | A user who did not log out goes straight to the dashboard on reopening |
 | 1.2 Register | 7 | One test per registration rule; a username or email already in use is rejected |
 | 1.3 Sign in | 2 | A wrong username or password shows the exact message and lets the user retry |
-| 1.4 Sign out | 2 | After logging out, the app's features are blocked until signing in again |
+| 1.4 Sign out | 4 | After logging out, the app's features are blocked until signing in again; signing out ends only that session on the server, and the old token can't be reused |
 | 2.2 Profile picture | 4 | The new image is displayed as the profile picture; an unsupported file is rejected |
 | 2.3 Edit profile | 2 | A valid name can be saved; an invalid name is not saved and the rule is shown |
 | 3.1 Follow users | 3 | Following a public account needs no approval; unfollowing stops following; a search needs at least 3 letters |
@@ -579,10 +641,12 @@ response and the database.
 |---|---|---|
 | Accounts (1.2, 1.3, 2.1, 2.2, 2.3) | 19 | One test per registration rule; a user can only see and change their own details |
 | Following (3.1, 3.2) | 17 | One test per acceptance criterion; a user can't follow themselves or follow twice; users can only answer requests sent to them; no email is shown |
+| Sessions, authentication security, account changes, and deletion (1.4–1.7) | 68 | Trust levels need the right number of methods; codes expire and lock after too many tries; a password change or deletion ends every session; a deleted account can't sign in |
+| Catches (3.3, 3.4) | 5 | Only the owner can record their catches; private catches are hidden from users who aren't approved followers; the timeline only shows followed users |
 | AI assistant (6.2, 6.3) | 16 | One test per acceptance criterion; rate limits, server errors, a bad key, lost connections, and timeouts all give the fallback message; a fish name that could change the instructions is refused |
 | Fish library and identification (5.1, 6.1) | 12 | Species list and details; `load_fish` adds the data file once; Fishial failures fall back |
 
-**Totals:** 80 frontend tests and 64 backend tests.
+**Totals:** 82 frontend tests and 137 backend tests.
 
 ## CI/CD Pipeline
 
@@ -616,10 +680,10 @@ teammate approves and that passes the pipeline.
 |---|---|
 | 1.1–1.4: sign-in screen, registration, sign in, sign out (tests for every acceptance criterion) | #49 |
 | 1.2, 1.3: accounts stored in MongoDB through the Django backend (backend tests) | #52 |
-| 1.6: manage sensitive account information (frontend) | #51 |
+| 1.6: manage sensitive account information screen (frontend) | #51 |
 | 2.1: view profile | #50 |
 | 6.2: AI assistant (chat screen, Claude backend, fallback, eval suite, Eval stage) | #57 |
-| 1.7: delete account | #53 |
+| 1.7: delete account screen (frontend) | #53 |
 | 2.3: edit profile | #55 |
 | 2.2: profile picture | #59 |
 | 6.2: chat screen | #58 |
@@ -634,6 +698,8 @@ teammate approves and that passes the pipeline.
 | Phone layout for sign in and register; pictures on the live site (Git LFS in the deploy) | #69 |
 | 3.1, 3.2: follow users and private accounts (frontend and backend tests) | #73, #74 |
 | 6.3: ask the AI assistant about an identified fish | #75 |
+| 1.5–1.7: server sessions, authentication security, sensitive account changes, and account deletion (frontend and backend) | #77 |
+| 3.3, 3.4: catches saved in the database, following timeline, and compare catches | #78 |
 | 5.1: features, habitat, and best bait for every fish | `feature/fish-details` |
 | Offline mode: fish pictures and profile | `feature/offline-photos-profile` |
 | 6.1: offline model checks the mirrored photo; photo tip | `feature/offline-model-tips` |
@@ -648,8 +714,11 @@ No secrets are stored in the code, the workflow file, or the commit history.
 | `MONGODB_URI`, `DJANGO_SECRET_KEY` | Vercel environment variables (backend project) | The live backend, which Vercel runs |
 | `ANTHROPIC_API_KEY` | GitHub Secrets, and Vercel environment variables (backend project) | The Eval stage, and the live backend's AI assistant |
 | `FISHIAL_CLIENT_ID`, `FISHIAL_CLIENT_SECRET` | Vercel environment variables (backend project) | Fish photo identification (User Story 6.1) |
+| `TOTP_ENCRYPTION_KEY` | Vercel environment variables (backend project) | Encrypts Google Authenticator secrets (User Story 1.5); changing it would break every authenticator already set up |
 
-The API keys are only used by the backend. The React app never sees them.
+The API keys are only used by the backend. The React app never sees them. The backend project also
+has `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGIN` set to the live site's address for passkeys; these are
+not secret.
 
 On your own computer, backend secrets go in `backend/.env`, which Git ignores. `backend/.env.example`
 shows the names with placeholder values. The `DJANGO_SECRET_KEY` in the workflow file is a
@@ -826,7 +895,8 @@ internet, these work without internet:
 - The user's profile: a copy of the signed-in account is saved on the device and deleted on sign out
 - Fish identification, using the offline model (see above)
 
-Signing in, registering, editing the profile, and the AI assistant need internet.
+Signing in, registering, editing the profile, recording and viewing catches, following, and the AI
+assistant need internet.
 
 
 
@@ -945,13 +1015,15 @@ questions, and prompt-injection attempts, so they have no outside source.
 **Frontend libraries:** [React](https://react.dev), [Vite](https://vite.dev),
 [TypeScript](https://www.typescriptlang.org), [Tailwind CSS](https://tailwindcss.com),
 [vite-plugin-pwa](https://vite-pwa-org.netlify.app) (with Google's Workbox),
-[TensorFlow.js](https://www.tensorflow.org/js).
+[TensorFlow.js](https://www.tensorflow.org/js), [SimpleWebAuthn](https://simplewebauthn.dev).
 
 **Backend libraries:** [Django](https://www.djangoproject.com),
 [django-mongodb-backend](https://github.com/mongodb/django-mongodb-backend),
 [django-cors-headers](https://github.com/adamchainz/django-cors-headers),
 [python-dotenv](https://github.com/theskumar/python-dotenv),
-[Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python), httpx2.
+[Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python), httpx2,
+[pyotp](https://github.com/pyauth/pyotp), [cryptography](https://cryptography.io),
+[webauthn](https://github.com/duo-labs/py_webauthn).
 
 **Testing:** [Vitest](https://vitest.dev), [React Testing Library](https://testing-library.com),
 user-event, jest-dom, [jsdom](https://github.com/jsdom/jsdom).
