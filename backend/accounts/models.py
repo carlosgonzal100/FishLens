@@ -225,3 +225,15 @@ class Follow(models.Model):
 
     def __str__(self):
         return f"{self.follower} -> {self.following} ({self.status})"
+
+
+class Catch(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="catches")
+    species = models.CharField(max_length=120)
+    weight_lb = models.FloatField()
+    location = models.CharField(max_length=200)
+    caught_at = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "catches"
