@@ -172,8 +172,9 @@ def sign_in(request):
     if not account or not password_matches:
         return JsonResponse({"errors": {"form": "Incorrect username or password"}}, status=401)
 
-    # The token proves who is signed in on later requests. It is signed with
-    # DJANGO_SECRET_KEY, so it can't be faked or changed to another username.
+    # Generate a secure random session token.
+    # Its SHA-256 hash is stored server-side for authentication,
+    # expiration, and session revocation.
     token = issue_session(account)
     return JsonResponse({"account": public_account(account), "token": token})
 
@@ -238,9 +239,9 @@ TRUST_REQUIREMENTS = {"Lenient": 1, "Moderate": 2, "Strict": 3}
 
 
 def configured_authentication_factors(account, auth_settings):
-    """Count configured methods, not individual credentials.
+    """Count configured authentication methods, not individual credentials.
 
-    Passkeys are deliberately excluded until server-side WebAuthn is implemented.
+    Multiple registered passkeys collectively count as one authentication factor.
     """
     factors = []
     if auth_settings.email_verified:
