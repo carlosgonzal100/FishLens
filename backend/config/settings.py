@@ -57,11 +57,14 @@ DEFAULT_AUTO_FIELD = "django_mongodb_backend.fields.ObjectIdAutoField"
 
 USE_TZ = True
 
-# Local development email testing.
-# Emails appear in the Django terminal instead of being delivered.
+# Local development uses console email; production uses Resend over HTTPS.
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 if DEBUG:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
     DEFAULT_FROM_EMAIL = "FishLens Development <no-reply@fishlens.example>"
+else:
+    EMAIL_BACKEND = "config.email_backend.ResendEmailBackend"
+    DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "").strip()
 
 # Browser origin, NOT Django API origin. Override in deployment environment.
 WEBAUTHN_RP_ID = os.environ.get("WEBAUTHN_RP_ID", "localhost")
