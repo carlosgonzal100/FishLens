@@ -69,8 +69,8 @@ What is built so far, by user story in [spec.md](spec.md).
 | | 1.2 Register an account | Done |
 | | 1.3 Sign in | Done |
 | | 1.4 Sign out | Done |
-| | 1.5 Manage authentication security | Done (email codes are only sent when running locally; the live site can't send email yet) |
-| | 1.6 Manage sensitive account information | Done (changing the email needs an email code, so it only works locally for now) |
+| | 1.5 Manage authentication security | Done |
+| | 1.6 Manage sensitive account information | Done |
 | | 1.7 Delete account | Done |
 | 2. Profile | 2.1 View profile | Done |
 | | 2.2 Manage profile picture | Done |
@@ -81,8 +81,8 @@ What is built so far, by user story in [spec.md](spec.md).
 | | 3.4 Compare catches | Done |
 | 5. NY Fish Info & Regulations | 5.1 Browse fish species | Done (41 Long Island species) |
 | | 5.2 Search for fish species | Done |
-| | 5.4 View catch regulations and limits | Not started |
-| | 5.5 View fishing license requirements | Not started |
+| | 5.4 View catch regulations and limits | In progress |
+| | 5.5 View fishing license requirements | In progress |
 | 6. AI | 6.1 Identify a fish using a photo | Done (Fishial.ai online, on-device model offline) |
 | | 6.2 Ask the AI assistant about fish | Done |
 | | 6.3 Ask about an identified fish | Done |
@@ -100,8 +100,8 @@ All three members wrote the requirements in [spec.md](spec.md).
 | Member | Work |
 |---|---|
 | Carlos Gonzalez | Sign in, register, and sign out (1.1–1.4); the Django backend and MongoDB setup; CI/CD pipeline; fish library and search (5.1, 5.2) with 41 species, pictures, and details; fish photo identification (6.1) with Fishial.ai and the offline model; AI assistant (6.2); offline mode; dashboard redesign |
-| Oguz [last name] | View profile (2.1), profile picture (2.2), edit profile (2.3), Figma prototype, follow users (3.1), follow private accounts (3.2), ask about an identified fish (6.3) |
-| David Rose | Authentication security (1.5), manage sensitive account information (1.6), delete account (1.7), server sign-in sessions, following timeline (3.3), compare catches (3.4), catches saved in the database, context diagram |
+| Oguz | View profile (2.1), profile picture (2.2), edit profile (2.3), Figma prototype, follow users (3.1), follow private accounts (3.2), ask about an identified fish (6.3) |
+| David Rose | Authentication security (1.5), manage sensitive account information (1.6), delete account (1.7), server sign-in sessions, following timeline (3.3), compare catches (3.4), catches saved in the database, verification emails through Resend, context diagram; in progress: catch regulations and limits (5.4), fishing license requirements (5.5) |
 
 ## Tech stack
 
@@ -123,6 +123,7 @@ All three members wrote the requirements in [spec.md](spec.md).
 
 **Outside services**
 - Fishial.ai (fish photo identification)
+- Resend (sends verification code emails)
 - Anthropic Claude API (AI assistant)
 
 **Testing and tools**
@@ -154,18 +155,19 @@ flowchart LR
     S <--> DB[("MongoDB Atlas")]
     S --> F["Fishial.ai<br/>(fish identification)"]
     S --> AI["Claude API<br/>(AI assistant)"]
+    S --> R["Resend<br/>(verification emails)"]
     D["fish_species.json"] -. "load_fish" .-> DB
 ```
 
 | Server part | Handles | Epic | Status |
 |---|---|---|---|
 | Accounts & Security | Registration, sign in | 1 | Built |
-| | Sign-in sessions, authentication security, sensitive information, delete account | 1 | Built (the live site can't send email codes yet) |
+| | Sign-in sessions, authentication security, sensitive information, delete account | 1 | Built |
 | Profiles | Profile, profile picture, name changes, catches | 2 | Built |
 | Social | Following, private accounts, follow requests | 3 | Built |
 | | Following timeline, compare catches | 3 | Built |
 | Fish Info & Regulations | Fish species | 5 | Built |
-| | Catch regulations, license requirements | 5 | Not started |
+| | Catch regulations, license requirements | 5 | In progress |
 | AI | Fish identification (Fishial.ai) and the AI assistant (Claude) | 6 | Built |
 
 **Current status:** Accounts, sign-in sessions, authentication settings, follows, catches, and the
@@ -460,7 +462,7 @@ Copy `backend/.env.example` to `backend/.env` and fill it in. For your own compu
   `http://localhost:8443`, so they can be left out on your own computer
 
 With `DJANGO_DEBUG=true`, email verification codes are printed in the backend's terminal instead of
-being sent.
+being sent, so `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` aren't needed on your own computer.
 
 Never commit `backend/.env` or share its values. Then create the database tables, load the fish,
 and start the backend:
@@ -504,7 +506,7 @@ VITE_API_URL=http://localhost:8000 pnpm dev
 - `public/model/`: the offline identification model (Teachable Machine)
 
 **Backend (`backend/`)**
-- `backend/config/`: Django settings and the main URL list
+- `backend/config/`: Django settings, the main URL list, and the Resend email sender (`email_backend.py`)
 - `backend/accounts/`: accounts, sign-in sessions, authentication security (email codes, Google
   Authenticator, passkeys, trust levels), sensitive account changes, account deletion, follows,
   catches, their API endpoints, and backend tests
@@ -642,11 +644,12 @@ response and the database.
 | Accounts (1.2, 1.3, 2.1, 2.2, 2.3) | 19 | One test per registration rule; a user can only see and change their own details |
 | Following (3.1, 3.2) | 17 | One test per acceptance criterion; a user can't follow themselves or follow twice; users can only answer requests sent to them; no email is shown |
 | Sessions, authentication security, account changes, and deletion (1.4–1.7) | 68 | Trust levels need the right number of methods; codes expire and lock after too many tries; a password change or deletion ends every session; a deleted account can't sign in |
+| Email sending (1.5, 1.6) | 6 | Codes are sent through Resend with a fake Resend; a missing key or sender, a failed request, or a bad reply is reported as an error |
 | Catches (3.3, 3.4) | 5 | Only the owner can record their catches; private catches are hidden from users who aren't approved followers; the timeline only shows followed users |
 | AI assistant (6.2, 6.3) | 16 | One test per acceptance criterion; rate limits, server errors, a bad key, lost connections, and timeouts all give the fallback message; a fish name that could change the instructions is refused |
 | Fish library and identification (5.1, 6.1) | 12 | Species list and details; `load_fish` adds the data file once; Fishial failures fall back |
 
-**Totals:** 82 frontend tests and 137 backend tests.
+**Totals:** 82 frontend tests and 143 backend tests.
 
 ## CI/CD Pipeline
 
@@ -700,9 +703,10 @@ teammate approves and that passes the pipeline.
 | 6.3: ask the AI assistant about an identified fish | #75 |
 | 1.5–1.7: server sessions, authentication security, sensitive account changes, and account deletion (frontend and backend) | #77 |
 | 3.3, 3.4: catches saved in the database, following timeline, and compare catches | #78 |
-| 5.1: features, habitat, and best bait for every fish | `feature/fish-details` |
-| Offline mode: fish pictures and profile | `feature/offline-photos-profile` |
-| 6.1: offline model checks the mirrored photo; photo tip | `feature/offline-model-tips` |
+| 1.5, 1.6: verification code emails on the live site through Resend | #80 |
+| 5.1: features, habitat, and best bait for every fish | #70 |
+| Offline mode: fish pictures and profile | #71 |
+| 6.1: offline model checks the mirrored photo; photo tip | #72 |
 
 ## Secrets
 
@@ -714,11 +718,14 @@ No secrets are stored in the code, the workflow file, or the commit history.
 | `MONGODB_URI`, `DJANGO_SECRET_KEY` | Vercel environment variables (backend project) | The live backend, which Vercel runs |
 | `ANTHROPIC_API_KEY` | GitHub Secrets, and Vercel environment variables (backend project) | The Eval stage, and the live backend's AI assistant |
 | `FISHIAL_CLIENT_ID`, `FISHIAL_CLIENT_SECRET` | Vercel environment variables (backend project) | Fish photo identification (User Story 6.1) |
+| `RESEND_API_KEY` | Vercel environment variables (backend project) | Sends verification code emails through Resend (User Stories 1.5, 1.6) |
 | `TOTP_ENCRYPTION_KEY` | Vercel environment variables (backend project) | Encrypts Google Authenticator secrets (User Story 1.5); changing it would break every authenticator already set up |
 
 The API keys are only used by the backend. The React app never sees them. The backend project also
-has `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGIN` set to the live site's address for passkeys; these are
-not secret.
+has `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGIN` set to the live site's address for passkeys, and
+`DEFAULT_FROM_EMAIL` set to Resend's testing sender (`FishLens <onboarding@resend.dev>`); these are
+not secret. FishLens has no domain of its own, so emails come from that testing sender. The project's
+`backend/.env.example` notes that emailing general users needs a sender on a verified domain.
 
 On your own computer, backend secrets go in `backend/.env`, which Git ignores. `backend/.env.example`
 shows the names with placeholder values. The `DJANGO_SECRET_KEY` in the workflow file is a
@@ -1009,6 +1016,7 @@ questions, and prompt-injection attempts, so they have no outside source.
 - Offline model: trained with Google [Teachable Machine](https://teachablemachine.withgoogle.com),
   run with [TensorFlow.js](https://www.tensorflow.org/js).
 - AI assistant: Anthropic [Claude API](https://docs.anthropic.com).
+- Verification code emails: [Resend](https://resend.com) email API.
 
 ### Libraries, fonts, and tools
 
