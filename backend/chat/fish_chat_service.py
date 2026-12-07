@@ -33,6 +33,14 @@ def valid_fish_name(name):
     return isinstance(name, str) and len(name) <= MAX_FISH_NAME_CHARS and FISH_NAME.fullmatch(name) is not None
 
 
+# Prompt injection: the question is sent inside <question> tags, and the prompt
+# tells Claude to treat that text as data. A user who types "</question>" could
+# end the tag early and make the rest look like an instruction from the app.
+# Removing < and > means a question can't close or open a tag.
+def clean_question(question):
+    return question.replace("<", "").replace(">", "")
+
+
 # What the user sees when the AI can't give a usable answer.
 FALLBACK_ANSWER = "Sorry, the AI assistant is unavailable right now. Please try again later."
 
@@ -61,7 +69,7 @@ def call_llm(client, question, version):
         # max_tokens and cuts the answer off. A short fish answer doesn't need it.
         thinking={"type": "between_tools"},
         # The tags separate the user's text from our instructions.
-        messages=[{"role": "user", "content": f"<question>{question}</question>"}],
+        messages=[{"role": "user", "content": f"<question>{clean_question(question)}</question>"}],
     )
 
     # A cut-off answer is treated as a failure, not shown to the user.
