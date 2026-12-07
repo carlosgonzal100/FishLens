@@ -68,6 +68,9 @@ export default function IdentifyFishScreen({
             <div className="title-rule" />
             <h1>Identify a Fish</h1>
             <p>Take or choose one photo of a fish, and FishLens will try to name the species.</p>
+            <p className="identify-tip">
+              Tip: photograph the whole fish from the side, filling most of the picture.
+            </p>
           </div>
 
           {/* AC1: the device camera, or a photo already on the device */}
