@@ -34,6 +34,7 @@ Built as a CSC 325 Software Engineering capstone project at Farmingdale State Co
 - [CI/CD Pipeline](#cicd-pipeline)
 - [Branch Protection](#branch-protection)
 - [Feature Development](#feature-development)
+- [Software Engineering Practices](#software-engineering-practices)
 - [Secrets](#secrets)
 - [Current limitations](#current-limitations)
 - [AI Feature: Fish Assistant (User Stories 6.2 and 6.3)](#ai-feature-fish-assistant-user-stories-62-and-63)
@@ -715,6 +716,53 @@ teammate approves and that passes the pipeline.
 | Offline mode: fish pictures and profile | #71 |
 | 6.1: offline model checks the mirrored photo; photo tip | #72 |
 
+## Software Engineering Practices
+
+### Agile and project management
+
+- **Kanban board:** the team tracked work on a GitHub Projects board:
+  https://github.com/users/carlosgonzal100/projects/1
+- **Sprints:** the work was done in sprints.
+- **User stories:** requirements are written as user stories grouped into epics, each with
+  acceptance criteria ([spec.md](spec.md)). The team wrote them with help from ChatGPT and
+  followed **INVEST** (Independent, Negotiable, Valuable, Estimable, Small, Testable).
+- **Traceable tests:** each test is named after the acceptance criterion it checks (see
+  [Test Plan Overview](#test-plan-overview)).
+- **Branches and pull requests:** one branch per feature. A pull request needs a teammate's
+  approval and a passing pipeline before it can merge (see [Branch Protection](#branch-protection)
+  and [CI/CD Pipeline](#cicd-pipeline)).
+
+### Client/server architecture
+
+The team chose a client/server design: the React app is the client, and the Django API is the
+server that owns the data and calls Fishial, Claude, and Resend. See
+[Architecture](#architecture) for the reasons.
+
+### SOLID principles in the code
+
+- **Single responsibility:** the backend is split into Django apps by area (`accounts`, `fish`,
+  `chat`). Views only handle the HTTP request; the work is in separate services:
+  `backend/chat/fish_chat_service.py` talks to Claude, and `backend/fish/identify_service.py`
+  talks to Fishial.
+- **Open/closed:** sending email through Resend was added as a new class
+  (`backend/config/email_backend.py`), chosen in `settings.py`. The code that sends verification
+  codes did not change.
+- **Liskov substitution:** `ResendEmailBackend` extends Django's `BaseEmailBackend`, so it can
+  replace the console email backend (used when `DEBUG` is on) and the in-memory one used in tests.
+- **Dependency inversion:** the services don't build their network client inside the logic.
+  Both get it from a separate `make_client()` function, and `identify_photo(photo, client=None)`
+  can also take one. The tests replace `make_client()` with a fake, so no real API is called.
+
+### Design patterns
+
+- **Model–View (Django):** each app has `models.py` (data), `views.py` (request handling), and
+  `urls.py` (routes). React draws the screens.
+- **Service layer:** the Claude and Fishial code lives in service modules, not in the views.
+- **Adapter:** `ResendEmailBackend` adapts Resend's HTTPS API to Django's email interface.
+- **Fallback:** if Claude fails, the user gets a fallback message
+  ([Fallback path](#fallback-path)); if there's no internet, or the server or Fishial is
+  unavailable, the offline model on the device makes a guess (`src/fish/identifyFish.ts`).
+
 ## Secrets
 
 No secrets are stored in the code, the workflow file, or the commit history.
@@ -1076,7 +1124,7 @@ image model.
 (CI/CD), [Git LFS](https://git-lfs.com) (large files).
 
 **AI tools used to build the project:** [Figma Make](https://www.figma.com/make) (first version
-of the app's screens; the code started from a Figma Make project), and Claude Code and Claude.ai
+of the app's screens; the code started from a Figma Make project), ChatGPT (help writing the user stories in `spec.md`), and Claude Code and Claude.ai
 (help writing code, tests, and documentation, as described in the team's AI disclosure notes).
 
 ## Context Diagram
