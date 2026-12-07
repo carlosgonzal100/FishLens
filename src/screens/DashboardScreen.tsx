@@ -19,6 +19,7 @@ export default function DashboardScreen({
   onIdentifyFish,
   onFindAnglers,
   onTimeline,
+  onFishingLicense,
 }: {
   onSignOut: () => void;
   onViewProfile: () => void;
@@ -27,6 +28,7 @@ export default function DashboardScreen({
   onIdentifyFish: () => void;
   onFindAnglers: () => void;
   onTimeline: () => void;
+  onFishingLicense: () => void;
 }) {
   const [now, setNow] = useState(() => new Date());
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -127,7 +129,41 @@ export default function DashboardScreen({
               <span className="dashboard-action-text">Get bait and location tips</span>
             </button>
 
-            <button className="dashboard-action" type="button" onClick={onTimeline}><strong>Following timeline</strong><span className="dashboard-action-text">Recent catches from followed anglers</span></button>
+           {/* User Story 5.5: fishing license requirements */}
+<button
+  className="dashboard-action"
+  type="button"
+  onClick={onFishingLicense}
+>
+  <span className="dashboard-action-icon">
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
+      <path d="M14 3v6h6" />
+      <path d="m8 15 3 3 5-5" />
+    </svg>
+  </span>
+  <strong>Fishing license requirements</strong>
+  <span className="dashboard-action-text">
+    New York freshwater and saltwater requirements
+  </span>
+</button>
+
+{/* User Story 3.3: following timeline */}
+<button
+  className="dashboard-action"
+  type="button"
+  onClick={onTimeline}
+>
+  <span className="dashboard-action-icon">
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <path d="M3 12h4l3-8 4 16 3-8h4" />
+    </svg>
+  </span>
+  <strong>Following timeline</strong>
+  <span className="dashboard-action-text">
+    Recent catches from followed anglers
+  </span>
+</button>
             {/* User Stories 3.1 and 3.2: find and follow other anglers */}
             <button className="dashboard-action" type="button" onClick={onFindAnglers}>
               <span className="dashboard-action-icon">
