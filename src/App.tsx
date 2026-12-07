@@ -1,3 +1,4 @@
+import FishingLicenseScreen from "./screens/FishingLicenseScreen";
 import { FollowingTimeline } from "./components/CatchActivity";
 
 import { useEffect, useRef, useState } from "react";
@@ -36,7 +37,8 @@ type Screen =
   | "identify-fish"
   | "find-anglers"
   | "angler-profile"
-  | "following-timeline";
+  | "following-timeline"
+  | "fishing-license";
 
 // Screens that only signed-in users may see.
 const PROTECTED_SCREENS: Screen[] = [
@@ -51,6 +53,7 @@ const PROTECTED_SCREENS: Screen[] = [
   "find-anglers",
   "angler-profile",
   "following-timeline",
+  "fishing-license",
 ];
 
 export default function App() {
@@ -164,10 +167,14 @@ export default function App() {
             setScreen("fish-library");
           }}
           onIdentifyFish={() => setScreen("identify-fish")}
+          onFishingLicense={() => setScreen("fishing-license")}
           onTimeline={() => setScreen("following-timeline")}
           onFindAnglers={() => setScreen("find-anglers")}
         />
       );
+
+    case "fishing-license":
+      return <FishingLicenseScreen onBack={() => setScreen("dashboard")} />;
 
     case "fish-library":
       // User Story 5.1: browse the fish database

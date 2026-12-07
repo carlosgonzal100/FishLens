@@ -1,3 +1,4 @@
+import { CatchRegulations, LicenseRequirements } from "../components/FishingRequirements";
 import { PHOTO_CREDITS } from "../fish/photoCredits";
 import { useEffect, useState } from "react";
 import Brand from "../components/Brand";
@@ -148,6 +149,9 @@ function FishInformation({ fish }: { fish: FishDetails }) {
           <p>{section.text}</p>
         </section>
       ))}
+
+      <CatchRegulations fish={fish} />
+      <LicenseRequirements water={fish.water} />
 
       {sections.length === 0 && pictures.length === 0 && (
         <p className="library-loading">More information about this fish hasn't been added yet.</p>
