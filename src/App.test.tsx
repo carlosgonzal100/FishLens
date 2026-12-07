@@ -1103,7 +1103,7 @@ describe("INTEGRATION TESTS: User Story 5.1 - Browse Fish Species", () => {
     expect(await screen.findByRole("heading", { name: "Striped Bass" })).toBeInTheDocument();
     for (const text of [
       STRIPED_BASS.scientificName,
-      /saltwater/i,
+      /^saltwater$/i,
       STRIPED_BASS.features,
       STRIPED_BASS.habitat,
       STRIPED_BASS.bestBait,
