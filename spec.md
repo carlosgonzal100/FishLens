@@ -327,6 +327,8 @@
 
 # Epic 4 — Groups & Competitions
 
+> **Dropped:** This epic and its user stories (4.1–4.4) have been dropped from the project. They are kept here so the numbering of the other stories stays the same.
+
 **Epic Description:**
  This epic allows users to participate in fishing groups with other users and take part in group fishing competitions. Groups can hold competitions based on fishing accomplishments, such as catching the most fish or catching the biggest fish.
 
@@ -445,6 +447,8 @@ There are several **major requirements we haven't established yet**, so I would 
 
 ## User Story 5.3 — Find Fish Near Me
 
+> **Dropped:** This user story has been dropped from the project. It is kept here so the numbering of the other stories stays the same.
+
 **WHO:** As a signed-in user,
  **WHAT:** I want to see which fish species are found near me,
  **WHY:** so that I can determine what types of fish I may encounter in my area.
@@ -499,6 +503,8 @@ There are several **major requirements we haven't established yet**, so I would 
 ---
 
 ## User Story 5.6 — View Protected Species
+
+> **Dropped:** This user story has been dropped from the project. It is kept here so the numbering of the other stories stays the same.
 
 **WHO:** As a signed-in user,
  **WHAT:** I want to know when a fish is a protected species,
