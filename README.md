@@ -8,7 +8,7 @@ Built as a CSC 325 Software Engineering capstone project at Farmingdale State Co
 
 **Live demo:** https://fish-lens-ruddy.vercel.app
 
-**Demo video:** [link to be added]
+**Demo video:** https://youtu.be/L3fW_ujyLog
 
 ## Contents
 
