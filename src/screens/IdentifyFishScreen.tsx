@@ -103,7 +103,10 @@ export default function IdentifyFishScreen({
             <input
               ref={chooseInput}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              // On some Android phones, Chrome can't read photos from the Android photo
+              // picker, which opens when only images are accepted. Listing a PDF too opens
+              // the file browser instead, which works. checkImageFile still refuses PDFs.
+              accept="image/jpeg,image/png,image/webp,application/pdf"
               aria-label="Choose a photo of a fish"
               hidden
               onChange={(event) => void handlePhoto(event)}
