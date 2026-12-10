@@ -20,13 +20,14 @@ MAX_TOKENS = 300
 MAX_QUESTION_CHARS = 500
 
 # User Story 6.3: the name of an identified fish, like "Striped Bass", "Black Sea
-# Bass", or "Morone saxatilis". It must start with a letter, then only letters,
-# spaces, and the marks some fish names use (' . , -). It comes from our fish
+# Bass", "Fluke (Summer Flounder)", or "Morone saxatilis". It must start with a
+# letter, then only letters, spaces, and the marks fish names use (' . , - and
+# parentheses for a second name). It comes from our fish
 # identification, but it's still checked: anything that reaches the prompt could
 # try to change the assistant's instructions (prompt injection), and a name can't
 # hold a tag like </question>, a new line, or a long sentence.
 MAX_FISH_NAME_CHARS = 80
-FISH_NAME = re.compile(r"[^\W\d_](?:[^\W\d_]|[ '’.,-])*")
+FISH_NAME = re.compile(r"[^\W\d_](?:[^\W\d_]|[ '’.,()-])*")
 
 
 def valid_fish_name(name):
