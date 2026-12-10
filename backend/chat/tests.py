@@ -181,7 +181,14 @@ class AskAboutAnIdentifiedFishTests(ChatTestCase):
         self.assertIn("About the Striped Bass: What bait should I use?", self.sent[0]["messages"][0]["content"])
 
     def test_names_from_the_fish_identification_are_allowed(self):
-        for fish in ["Black Sea Bass", "Northern pike", "Morone saxatilis", "Sea-run brook trout"]:
+        for fish in [
+            "Black Sea Bass",
+            "Northern pike",
+            "Morone saxatilis",
+            "Sea-run brook trout",
+            "Fluke (Summer Flounder)",
+            "Blackfish (Tautog)",
+        ]:
             with self.subTest(fish=fish):
                 self.assertEqual(self.ask_about(fish, "What does it look like?").status_code, 200)
 
