@@ -6,7 +6,7 @@ with other anglers by following them.
 
 Built as a CSC 325 Software Engineering capstone project at Farmingdale State College.
 
-**Live demo:** https://fish-lens-ruddy.vercel.app
+** Link to Live Deployed App:** https://fish-lens-ruddy.vercel.app
 
 **Demo video:** https://youtu.be/L3fW_ujyLog
 
